@@ -297,11 +297,26 @@ export const App: React.FC = () => {
 
   const handleBackupProfile = async (profile: BrowserProfile, saveAs = false) => {
     const res = await api.backupProfile(profile.id, saveAs);
-    if (res.ok) {
-      showToast(
-        'success',
-        `Backup de "${profile.name}" salvo${res.backup?.encrypted ? ' (criptografado AES-256)' : ''}.`
-      );
+    if (res.ok && res.backup) {
+      if (!saveAs && db?.settings.supabase?.workspaceId) {
+        const up = await api.supabaseUploadBackup(res.backup.id);
+        if (up.ok) {
+          showToast(
+            'success',
+            `Backup de "${profile.name}" salvo e enviado para o Orbit Cloud${res.backup.encrypted ? ' (AES-256)' : ''}!`
+          );
+        } else {
+          showToast(
+            'error',
+            `Backup de "${profile.name}" salvo localmente. Nuvem: ${up.message}`
+          );
+        }
+      } else {
+        showToast(
+          'success',
+          `Backup de "${profile.name}" salvo${res.backup.encrypted ? ' (criptografado AES-256)' : ''}.`
+        );
+      }
       await refreshState();
     } else if (res.error !== 'Exportação cancelada.') {
       showToast('error', res.error || 'Erro ao gerar backup.');
@@ -310,8 +325,17 @@ export const App: React.FC = () => {
 
   const handleBackupProject = async (project: Project) => {
     const res = await api.backupProject(project.id);
-    if (res.ok) {
-      showToast('success', `Backup completo do projeto "${project.name}" gerado.`);
+    if (res.ok && res.backup) {
+      if (db?.settings.supabase?.workspaceId) {
+        const up = await api.supabaseUploadBackup(res.backup.id);
+        if (up.ok) {
+          showToast('success', `Backup do projeto "${project.name}" salvo e enviado para o Orbit Cloud!`);
+        } else {
+          showToast('error', `Backup do projeto "${project.name}" salvo localmente. Nuvem: ${up.message}`);
+        }
+      } else {
+        showToast('success', `Backup completo do projeto "${project.name}" gerado.`);
+      }
       await refreshState();
     } else {
       showToast('error', res.error || 'Erro ao gerar backup do projeto.');

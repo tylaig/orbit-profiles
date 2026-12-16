@@ -72,8 +72,9 @@ const EXCLUDED_NAMES = new Set([
   'Feature Engagement Tracker',
 ]);
 
-function addDirectoryFiltered(zip: AdmZip, localDir: string, zipPrefix: string): void {
-  if (!fs.existsSync(localDir)) return;
+function addDirectoryFiltered(zip: AdmZip, localDir: string, zipPrefix: string): number {
+  if (!fs.existsSync(localDir)) return 0;
+  let count = 0;
   const entries = fs.readdirSync(localDir, { withFileTypes: true });
   for (const entry of entries) {
     if (EXCLUDED_NAMES.has(entry.name)) continue;
@@ -81,14 +82,16 @@ function addDirectoryFiltered(zip: AdmZip, localDir: string, zipPrefix: string):
     const entryZipPath = zipPrefix ? `${zipPrefix}/${entry.name}` : entry.name;
     try {
       if (entry.isDirectory()) {
-        addDirectoryFiltered(zip, fullPath, entryZipPath);
+        count += addDirectoryFiltered(zip, fullPath, entryZipPath);
       } else if (entry.isFile()) {
         zip.addLocalFile(fullPath, zipPrefix || '');
+        count += 1;
       }
     } catch {
       // Skip locked/transient Chromium files
     }
   }
+  return count;
 }
 
 function sanitizeFileName(name: string): string {
@@ -174,7 +177,14 @@ export class BackupManager {
       };
 
       zip.addFile('orbit-meta.json', Buffer.from(JSON.stringify(metadata, null, 2), 'utf-8'));
-      addDirectoryFiltered(zip, profileDir, 'user-data');
+      const filesAdded = addDirectoryFiltered(zip, profileDir, 'user-data');
+      if (filesAdded === 0) {
+        return {
+          ok: false,
+          error:
+            'Este perfil ainda não possui dados de sessão (pasta vazia). Abra o perfil ou importe os dados do Chrome antes de gerar o backup.',
+        };
+      }
 
       const encPassword = state.settings.cloudSync.encryptionPassword?.trim() || '';
       const isEncrypted = encPassword.length > 0;
