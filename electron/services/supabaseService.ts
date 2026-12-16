@@ -171,14 +171,17 @@ export class SupabaseService {
       .subscribe();
   }
 
-  private getClient(): SupabaseClient | null {
+  private getClient(): SupabaseClient {
     if (this.client) return this.client;
     const supa = this.db.getState().settings.supabase;
-    if (supa?.url && supa?.anonKey) {
-      this.client = createClient(supa.url, supa.anonKey, {
-        auth: { persistSession: false, autoRefreshToken: true },
-      });
-    }
+    const url = supa?.url || process.env.ORBIT_SUPABASE_URL || 'https://ouzohiiulrusrcegwvla.supabase.co';
+    const anonKey =
+      supa?.anonKey ||
+      process.env.ORBIT_SUPABASE_ANON_KEY ||
+      'sb_publishable_k6fNUo0OGu2IXJ2eBH3GHA_GhpB0xnk';
+    this.client = createClient(url, anonKey, {
+      auth: { persistSession: false, autoRefreshToken: true },
+    });
     return this.client;
   }
 

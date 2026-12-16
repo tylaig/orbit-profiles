@@ -318,7 +318,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <span className="flex items-center gap-2.5 min-w-0">
             <Cloud className="w-4 h-4 shrink-0" />
             <span className="truncate">
-              {supabase?.userEmail ? supabase.userEmail : 'Conectar Supabase'}
+              {supabase?.userEmail ? supabase.userEmail : 'Entrar na Nuvem'}
             </span>
           </span>
           {supabase?.userEmail && (

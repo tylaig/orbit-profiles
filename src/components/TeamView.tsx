@@ -90,14 +90,14 @@ export const TeamView: React.FC<TeamViewProps> = ({
           </div>
           <h2 className="font-display font-semibold text-[19px]">Equipe & Permissões (RBAC)</h2>
           <p className={`text-[13.5px] ${dark ? 'text-[#8E918F]' : 'text-[#5F6368]'}`}>
-            Conecte sua conta do Supabase para convidar colaboradores, controlar acesso por projeto e ativar a trava de sessão em tempo real.
+            Entre na sua conta Orbit Cloud para convidar colaboradores, controlar acesso por projeto e ativar a trava de sessão em tempo real.
           </p>
           <button
             onClick={onOpenSupabase}
             className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full text-[13.5px] font-semibold bg-[#0B57D0] text-white hover:bg-[#0842A0] cursor-pointer"
           >
             <Cloud className="w-4 h-4" />
-            Conectar Conta Supabase
+            Entrar na Conta Orbit
           </button>
         </div>
       </div>
