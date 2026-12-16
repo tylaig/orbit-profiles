@@ -133,6 +133,14 @@ export class SupabaseService {
           filter: `workspace_id=eq.${workspaceId}`,
         },
         (payload) => {
+          if (payload.eventType === 'DELETE') {
+            const oldRow = payload.old as Record<string, unknown> | null;
+            if (oldRow && typeof oldRow.id === 'string') {
+              this.db.deleteProfile(oldRow.id);
+              this.onRealtimeChange?.();
+            }
+            return;
+          }
           const row = payload.new as Record<string, unknown> | null;
           if (row && typeof row.id === 'string') {
             const encPwd = this.db.getState().settings.cloudSync.encryptionPassword?.trim() || '';
@@ -577,11 +585,44 @@ export class SupabaseService {
       .eq('id', profileId);
   }
 
+  public async deleteProfileFromCloud(profileId: string): Promise<void> {
+    const client = this.getClient();
+    const supa = this.db.getState().settings.supabase;
+    if (!client || !supa?.workspaceId) return;
+    await client
+      .from('orbit_profiles')
+      .delete()
+      .eq('id', profileId)
+      .eq('workspace_id', supa.workspaceId);
+  }
+
+  public async deleteProjectFromCloud(projectId: string): Promise<void> {
+    const client = this.getClient();
+    const supa = this.db.getState().settings.supabase;
+    if (!client || !supa?.workspaceId) return;
+    await client
+      .from('orbit_projects')
+      .delete()
+      .eq('id', projectId)
+      .eq('workspace_id', supa.workspaceId);
+  }
+
+  public async deleteProxyFromCloud(proxyId: string): Promise<void> {
+    const client = this.getClient();
+    const supa = this.db.getState().settings.supabase;
+    if (!client || !supa?.workspaceId) return;
+    await client
+      .from('orbit_proxies')
+      .delete()
+      .eq('id', proxyId)
+      .eq('workspace_id', supa.workspaceId);
+  }
+
   public async uploadBackupToSupabase(backupId: string): Promise<{ ok: boolean; message: string }> {
     const client = this.getClient();
     const supa = this.db.getState().settings.supabase;
     if (!client || !supa?.workspaceId || !supa.userId) {
-      return { ok: false, message: 'Faça login no Supabase para enviar backups.' };
+      return { ok: false, message: 'Faça login no Orbit Cloud para enviar backups.' };
     }
 
     const rec = this.db.getBackupRecord(backupId);
@@ -591,13 +632,21 @@ export class SupabaseService {
 
     const storagePath = `${supa.workspaceId}/${rec.fileName}`;
     const fileBuf = fs.readFileSync(rec.filePath);
+    const maxBytes = 48 * 1024 * 1024;
+    if (fileBuf.length > maxBytes) {
+      const sizeMb = (fileBuf.length / (1024 * 1024)).toFixed(1);
+      return {
+        ok: false,
+        message: `Backup muito grande para a nuvem (${sizeMb} MB, limite 48 MB). Clique em "Limpar Cache" no perfil e gere um novo backup leve.`,
+      };
+    }
 
     const { error } = await client.storage
       .from('orbit-backups')
       .upload(storagePath, fileBuf, { contentType: 'application/octet-stream', upsert: true });
 
     if (error) {
-      return { ok: false, message: `Erro no Supabase Storage: ${error.message}` };
+      return { ok: false, message: `Erro ao enviar para o Orbit Cloud: ${error.message}` };
     }
 
     await client.from('orbit_backups').upsert({

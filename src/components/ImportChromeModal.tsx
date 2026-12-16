@@ -41,7 +41,7 @@ interface ImportChromeModalProps {
 const INITIAL_OPTIONS: ChromeImportOptions = {
   sessionsAndLogins: true,
   bookmarks: true,
-  extensions: true,
+  extensions: false,
   historyAndTabs: true,
   mediaAndCaches: false,
 };
@@ -430,8 +430,13 @@ export const ImportChromeModal: React.FC<ImportChromeModalProps> = ({
             dark ? 'bg-[#171819]' : 'bg-[#F8FAFD]'
           }`}
         >
-          <div className="text-[12px] font-semibold opacity-75">
-            O que importar dos perfis selecionados:
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="text-[12px] font-semibold opacity-75">
+              O que importar dos perfis selecionados:
+            </div>
+            <span className="text-[11px] opacity-65">
+              Modo Leve ativo por padrão (pula IndexedDB, caches e extensões pesadas para economizar GBs).
+            </span>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
             <label className={optPillClass(importOpts.sessionsAndLogins)}>
@@ -480,7 +485,7 @@ export const ImportChromeModal: React.FC<ImportChromeModalProps> = ({
 
             <label
               className={optPillClass(importOpts.mediaAndCaches)}
-              title="Inclui Media Cache, Cache, GPUCache, Service Workers e File System (deixa a importação maior)"
+              title="Inclui IndexedDB, Media Cache, Cache, GPUCache, Service Workers e File System (pode adicionar vários GBs)"
             >
               <input
                 type="checkbox"
@@ -489,7 +494,7 @@ export const ImportChromeModal: React.FC<ImportChromeModalProps> = ({
                 className="w-3.5 h-3.5 accent-[#0B57D0]"
               />
               <Image className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Mídias & Cache</span>
+              <span className="truncate">Mídias, IndexedDB & Cache</span>
             </label>
           </div>
         </div>

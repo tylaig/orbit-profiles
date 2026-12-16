@@ -148,12 +148,15 @@ function registerIpcHandlers(): void {
   ipcMain.handle('orbit:update-project', (_e, id: string, patch: Partial<Project>) =>
     dbService.updateProject(id, patch)
   );
-  ipcMain.handle('orbit:delete-project', (_e, id: string) => {
+  ipcMain.handle('orbit:delete-project', async (_e, id: string) => {
     const profiles = dbService.getState().profiles.filter((p) => p.projectId === id);
     for (const p of profiles) {
       browserManager.stopProfile(p.id);
     }
     dbService.deleteProject(id);
+    if (supabaseService.isAuthenticated()) {
+      await supabaseService.deleteProjectFromCloud(id).catch(() => {});
+    }
     return { ok: true };
   });
   ipcMain.handle('orbit:pick-extension-folder', async () => {
@@ -176,9 +179,12 @@ function registerIpcHandlers(): void {
   ipcMain.handle('orbit:duplicate-profile', (_e, id: string) =>
     dbService.duplicateProfile(id)
   );
-  ipcMain.handle('orbit:delete-profile', (_e, id: string) => {
+  ipcMain.handle('orbit:delete-profile', async (_e, id: string) => {
     browserManager.stopProfile(id);
     dbService.deleteProfile(id);
+    if (supabaseService.isAuthenticated()) {
+      await supabaseService.deleteProfileFromCloud(id).catch(() => {});
+    }
     return { ok: true };
   });
   ipcMain.handle('orbit:open-profile-folder', async (_e, id: string) => {
@@ -226,8 +232,11 @@ function registerIpcHandlers(): void {
   ipcMain.handle('orbit:update-proxy', (_e, id: string, patch: Partial<SavedProxy>) =>
     dbService.updateProxy(id, patch)
   );
-  ipcMain.handle('orbit:delete-proxy', (_e, id: string) => {
+  ipcMain.handle('orbit:delete-proxy', async (_e, id: string) => {
     dbService.deleteProxy(id);
+    if (supabaseService.isAuthenticated()) {
+      await supabaseService.deleteProxyFromCloud(id).catch(() => {});
+    }
     return { ok: true };
   });
   ipcMain.handle('orbit:test-proxy', (_e, proxy: ProxyConfig) => browserManager.testProxy(proxy));

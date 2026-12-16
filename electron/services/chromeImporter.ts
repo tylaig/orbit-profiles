@@ -16,6 +16,17 @@ const ALWAYS_SKIP = new Set([
   'LOCK',
   'Crashpad',
   'BrowserMetrics',
+  'Safe Browsing',
+  'Shared Dictionary',
+  'component_crx_cache',
+  'extensions_crx_cache',
+  'OptimizationHints',
+  'OptGuideOnDeviceModel',
+  'OptimizationGuideModelsManifest',
+  'optimization_guide_model_store',
+  'OnDeviceHeadSuggestModel',
+  'WidevineCdm',
+  'GPUPersistentCache',
 ]);
 
 const MEDIA_AND_CACHE_ITEMS = new Set([
@@ -32,6 +43,12 @@ const MEDIA_AND_CACHE_ITEMS = new Set([
   'File System',
   'WebStorage',
   'VideoDecodeStats',
+  'IndexedDB',
+  'Web Applications',
+  'Site Characteristics Database',
+  'BudgetDatabase',
+  'GCM Store',
+  'Feature Engagement Tracker',
 ]);
 
 const BOOKMARK_ITEMS = new Set(['Bookmarks', 'Bookmarks.bak', 'Favicons', 'Favicons-journal']);
@@ -44,7 +61,6 @@ const EXTENSION_ITEMS = new Set([
   'Local Extension Settings',
   'Sync Extension Settings',
   'Managed Extension Settings',
-  'IndexedDB',
 ]);
 
 const HISTORY_ITEMS = new Set([
@@ -70,7 +86,6 @@ const SESSION_AND_LOGIN_ITEMS = new Set([
   'Web Data-journal',
   'Local Storage',
   'Session Storage',
-  'IndexedDB',
   'Preferences',
   'Secure Preferences',
   'Sync Data',
@@ -80,7 +95,7 @@ const SESSION_AND_LOGIN_ITEMS = new Set([
 export const DEFAULT_CHROME_IMPORT_OPTIONS: ChromeImportOptions = {
   sessionsAndLogins: true,
   bookmarks: true,
-  extensions: true,
+  extensions: false,
   historyAndTabs: true,
   mediaAndCaches: false,
 };
@@ -291,7 +306,6 @@ export class ChromeImporter {
       return opts.historyAndTabs;
     }
     if (EXTENSION_ITEMS.has(name)) {
-      if (name === 'IndexedDB') return opts.sessionsAndLogins || opts.extensions;
       return opts.extensions;
     }
     if (SESSION_AND_LOGIN_ITEMS.has(name)) {
@@ -300,6 +314,45 @@ export class ChromeImporter {
 
     // Other lightweight Chrome config files (e.g. DIPS, Trust Tokens, Affiliation Database)
     return opts.sessionsAndLogins || opts.mediaAndCaches;
+  }
+
+  private writeCleanLocalState(
+    srcLocalStatePath: string,
+    destLocalStatePath: string,
+    profileName: string,
+    accountEmail: string
+  ): void {
+    const cleanState: Record<string, unknown> = {
+      profile: {
+        last_used: 'Default',
+        last_active_profiles: ['Default'],
+        info_cache: {
+          Default: {
+            name: profileName,
+            shortcut_name: profileName,
+            user_name: accountEmail || '',
+            is_using_default_name: false,
+          },
+        },
+      },
+    };
+
+    if (fs.existsSync(srcLocalStatePath)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(srcLocalStatePath, 'utf-8')) as Record<string, unknown>;
+        if (parsed.os_crypt) {
+          cleanState.os_crypt = parsed.os_crypt;
+        }
+      } catch {
+        // Ignore unreadable source Local State
+      }
+    }
+
+    try {
+      fs.writeFileSync(destLocalStatePath, JSON.stringify(cleanState, null, 2), 'utf-8');
+    } catch {
+      // Ignore write error
+    }
   }
 
   public importChromeProfile(
@@ -326,30 +379,48 @@ export class ChromeImporter {
       const tags = ['Chrome', source.accountTypeLabel];
       if (!opts.mediaAndCaches) tags.push('Leve');
 
-      const detectedBrowsers = this.db.getState().settings.detectedBrowsers || [];
+      const state = this.db.getState();
+      const detectedBrowsers = state.settings.detectedBrowsers || [];
       const matchingBrowser = detectedBrowsers.find((b) =>
         b.name.toLowerCase().includes(source.browserName.toLowerCase().split(' ')[0]) &&
         !b.name.toLowerCase().includes('embutido')
       );
 
-      const created = this.db.createProfile({
-        projectId: targetProjectId,
-        name: source.displayName || source.profileDirName,
-        accountEmail: source.email || '',
-        color: colorByType[source.accountType] || '#1A73E8',
-        tags,
-        notes: `Importado de ${source.browserName} (${source.profileDirName}) • ${source.accountTypeLabel}.`,
-        startupUrls: ['https://www.google.com'],
-        proxyMode: 'none',
-        proxy: { type: 'none', host: '', port: '' },
-        userAgent: '',
-        language: this.db.getState().settings.defaultLanguage || 'pt-BR',
-        timezone: this.db.getState().settings.defaultTimezone || 'America/Sao_Paulo',
-        windowSize: '1440,900',
-        browserExecutablePath: matchingBrowser?.path || '',
-        webrtcProtection: true,
-        credentials: [],
-      });
+      // Avoid creating duplicate profiles when re-importing the same Chrome profile into the same project
+      const sourceMarker = `(${source.profileDirName})`;
+      const existing = state.profiles.find(
+        (p) =>
+          p.projectId === targetProjectId &&
+          ((source.email && (p.accountEmail || '').toLowerCase() === source.email.toLowerCase() && (p.notes || '').includes(sourceMarker)) ||
+            (p.name === (source.displayName || source.profileDirName) && (p.notes || '').includes(sourceMarker)))
+      );
+
+      const created = existing
+        ? this.db.updateProfile(existing.id, {
+            name: source.displayName || source.profileDirName,
+            accountEmail: source.email || existing.accountEmail,
+            color: colorByType[source.accountType] || existing.color,
+            tags,
+            browserExecutablePath: existing.browserExecutablePath || matchingBrowser?.path || '',
+          }) || existing
+        : this.db.createProfile({
+            projectId: targetProjectId,
+            name: source.displayName || source.profileDirName,
+            accountEmail: source.email || '',
+            color: colorByType[source.accountType] || '#1A73E8',
+            tags,
+            notes: `Importado de ${source.browserName} (${source.profileDirName}) • ${source.accountTypeLabel}.`,
+            startupUrls: ['https://www.google.com'],
+            proxyMode: 'none',
+            proxy: { type: 'none', host: '', port: '' },
+            userAgent: '',
+            language: state.settings.defaultLanguage || 'pt-BR',
+            timezone: state.settings.defaultTimezone || 'America/Sao_Paulo',
+            windowSize: '1440,900',
+            browserExecutablePath: matchingBrowser?.path || '',
+            webrtcProtection: true,
+            credentials: [],
+          });
 
       const destRoot = this.db.getProfileDataDir(created.id);
       const destDefault = path.join(destRoot, 'Default');
@@ -357,13 +428,12 @@ export class ChromeImporter {
 
       if (opts.sessionsAndLogins) {
         const srcLocalState = path.join(source.rootDir, 'Local State');
-        if (fs.existsSync(srcLocalState)) {
-          try {
-            fs.copyFileSync(srcLocalState, path.join(destRoot, 'Local State'));
-          } catch {
-            // ignore if locked
-          }
-        }
+        this.writeCleanLocalState(
+          srcLocalState,
+          path.join(destRoot, 'Local State'),
+          created.name,
+          created.accountEmail || ''
+        );
       }
 
       // Selective copy of top-level entries inside the source Chrome profile folder

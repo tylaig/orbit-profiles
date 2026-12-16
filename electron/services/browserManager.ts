@@ -30,6 +30,20 @@ const CACHE_SUBDIRS = [
   'ShaderCache',
   'GraphiteDawnCache',
   'DawnCache',
+  'Media Cache',
+  'Shared Dictionary',
+  'File System',
+  'blob_storage',
+  'IndexedDB',
+  'GPUPersistentCache',
+  'BrowserMetrics',
+  'Crashpad',
+  'Safe Browsing',
+  'component_crx_cache',
+  'extensions_crx_cache',
+  'optimization_guide_model_store',
+  'OptGuideOnDeviceModel',
+  'WidevineCdm',
   path.join('Service Worker', 'CacheStorage'),
   path.join('Service Worker', 'ScriptCache'),
 ];
@@ -255,6 +269,50 @@ chrome.webRequest.onAuthRequired.addListener(
     return { ok: true, freedBytes };
   }
 
+  private sanitizeLocalState(profileDir: string, profileName: string, accountEmail?: string): void {
+    const localStatePath = path.join(profileDir, 'Local State');
+    if (!fs.existsSync(localStatePath)) return;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(localStatePath, 'utf-8')) as {
+        os_crypt?: unknown;
+        profile?: {
+          last_used?: string;
+          last_active_profiles?: string[];
+          info_cache?: Record<string, Record<string, unknown>>;
+        };
+      };
+      const cacheKeys = Object.keys(parsed.profile?.info_cache || {});
+      const needsFix =
+        parsed.profile?.last_used !== 'Default' ||
+        cacheKeys.length > 1 ||
+        (cacheKeys.length === 1 && cacheKeys[0] !== 'Default');
+
+      if (!needsFix) return;
+
+      const defaultEntry = parsed.profile?.info_cache?.Default || {};
+      const clean: Record<string, unknown> = {
+        profile: {
+          last_used: 'Default',
+          last_active_profiles: ['Default'],
+          info_cache: {
+            Default: {
+              ...defaultEntry,
+              name: profileName || String(defaultEntry.name || 'Perfil'),
+              shortcut_name: profileName || String(defaultEntry.shortcut_name || 'Perfil'),
+              user_name: accountEmail || String(defaultEntry.user_name || ''),
+            },
+          },
+        },
+      };
+      if (parsed.os_crypt) {
+        clean.os_crypt = parsed.os_crypt;
+      }
+      fs.writeFileSync(localStatePath, JSON.stringify(clean, null, 2), 'utf-8');
+    } catch {
+      // Ignore unreadable Local State
+    }
+  }
+
   public launchProfile(profileId: string): { ok: boolean; pid?: number; error?: string } {
     if (this.running.has(profileId)) {
       return { ok: true, pid: this.running.get(profileId)!.child.pid };
@@ -278,9 +336,11 @@ chrome.webRequest.onAuthRequired.addListener(
 
     const profileDir = this.db.getProfileDataDir(profileId);
     fs.mkdirSync(profileDir, { recursive: true });
+    this.sanitizeLocalState(profileDir, profile.name, profile.accountEmail);
 
     const args: string[] = [
       `--user-data-dir=${profileDir}`,
+      '--profile-directory=Default',
       '--no-first-run',
       '--no-default-browser-check',
       '--disable-background-mode',
