@@ -25,7 +25,8 @@ Icon=orbit-profiles
 Terminal=false
 Type=Application
 Categories=Network;WebBrowser;
-StartupWMClass=Orbit Profiles
+StartupWMClass=orbit-profiles
+StartupNotify=false
 EOF
 
 update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true

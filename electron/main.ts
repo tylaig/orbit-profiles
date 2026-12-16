@@ -482,11 +482,12 @@ if (!gotTheLock) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.show();
       mainWindow.focus();
+    } else {
+      createWindow();
     }
   });
-}
 
-app.whenReady().then(() => {
+  app.whenReady().then(() => {
   dbService = new DatabaseService(app.getPath('userData'));
   backupManager = new BackupManager(dbService);
   chromeImporter = new ChromeImporter(dbService);
@@ -527,14 +528,15 @@ app.whenReady().then(() => {
   createWindow();
   createTray();
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
-    } else {
-      mainWindow?.show();
-    }
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createWindow();
+      } else {
+        mainWindow?.show();
+      }
+    });
   });
-});
+}
 
 app.on('before-quit', () => {
   isQuitting = true;
