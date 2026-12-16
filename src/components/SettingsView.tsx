@@ -561,36 +561,41 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
 
           {/* Orbit App Updates Card */}
-          <div className={`${cardClass} flex flex-wrap items-center justify-between gap-4`}>
-            <div>
-              <h2 className="font-display font-semibold text-[15.5px]">Atualizações do Orbit Profiles</h2>
-              <p className={`text-[12.5px] mt-0.5 ${dark ? 'text-[#8E918F]' : 'text-[#5F6368]'}`}>
-                {updateInfo?.message || 'Verifique se há novas versões disponíveis nas Releases.'}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              {updateInfo?.hasUpdate && updateInfo.releaseUrl && (
-                <a
-                  href={updateInfo.releaseUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-[12.5px] font-semibold bg-[#1E8E3E] text-white hover:bg-[#137333]"
+          <div className={`${cardClass} space-y-2.5`}>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h2 className="font-display font-semibold text-[15.5px]">
+                  Atualizações Automáticas do Orbit Profiles
+                </h2>
+                <p className={`text-[12.5px] mt-0.5 ${dark ? 'text-[#8E918F]' : 'text-[#5F6368]'}`}>
+                  {updateInfo?.message ||
+                    'Verificação automática ao iniciar ativada • Notifica quando houver nova versão nas Releases.'}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {updateInfo?.hasUpdate && updateInfo.releaseUrl && (
+                  <a
+                    href={updateInfo.releaseUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-[12.5px] font-semibold bg-[#1E8E3E] text-white hover:bg-[#137333]"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Baixar v{updateInfo.latestVersion}
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={handleCheckUpdates}
+                  disabled={checkingUpdate}
+                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-[13px] font-medium border cursor-pointer ${
+                    dark ? 'border-[#3C4043] hover:bg-[#282A2C]' : 'border-[#D2D6DC] hover:bg-[#F0F4F9]'
+                  }`}
                 >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  Baixar v{updateInfo.latestVersion}
-                </a>
-              )}
-              <button
-                type="button"
-                onClick={handleCheckUpdates}
-                disabled={checkingUpdate}
-                className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-[13px] font-medium border cursor-pointer ${
-                  dark ? 'border-[#3C4043] hover:bg-[#282A2C]' : 'border-[#D2D6DC] hover:bg-[#F0F4F9]'
-                }`}
-              >
-                <RefreshCw className={`w-4 h-4 ${checkingUpdate ? 'animate-spin' : ''}`} />
-                <span>Verificar</span>
-              </button>
+                  <RefreshCw className={`w-4 h-4 ${checkingUpdate ? 'animate-spin' : ''}`} />
+                  <span>Verificar Agora</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

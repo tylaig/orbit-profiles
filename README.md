@@ -43,9 +43,9 @@ Baixe a versão mais recente diretamente em **[Releases do GitHub](https://githu
 
 | Sistema | Arquivo | Recomendado para |
 | :--- | :--- | :--- |
-| **Windows (Instalador)** | `Orbit Profiles Setup 4.4.0.exe` | Instalação completa com atalho no Menu Iniciar e Área de Trabalho |
-| **Windows (Portátil)** | `Orbit Profiles 4.4.0.exe` | Executar direto sem instalar (ideal para pen drive ou teste rápido) |
-| **Linux (Universal)** | `Orbit Profiles-4.4.0.AppImage` | Fedora, Ubuntu, Debian, Arch, Mint e derivados |
+| **Windows (Instalador)** | `Orbit Profiles Setup 4.7.0.exe` | Instalação completa com atalho no Menu Iniciar e Área de Trabalho |
+| **Windows (Portátil)** | `Orbit Profiles 4.7.0.exe` | Executar direto sem instalar (ideal para pen drive ou teste rápido) |
+| **Linux (Universal)** | `Orbit Profiles-4.7.0.AppImage` | Fedora, Ubuntu, Debian, Arch, Mint e derivados |
 
 ---
 

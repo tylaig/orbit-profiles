@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, AlertCircle, X } from 'lucide-react';
+import { CheckCircle2, AlertCircle, X, Sparkles, ExternalLink } from 'lucide-react';
 import {
   AppSettings,
   BrowserProfile,
@@ -8,6 +8,7 @@ import {
   Project,
   RunningProfileInfo,
   SavedProxy,
+  UpdateCheckResult,
 } from './types/orbit';
 import { getOrbitAPI } from './lib/api';
 import { formatBytes } from './lib/format';
@@ -55,6 +56,7 @@ export const App: React.FC = () => {
   const [importChromeOpen, setImportChromeOpen] = useState(false);
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [updateBanner, setUpdateBanner] = useState<UpdateCheckResult | null>(null);
   const [confirmState, setConfirmState] = useState<{
     title: string;
     message: string;
@@ -90,7 +92,18 @@ export const App: React.FC = () => {
     const unsubCloud = api.onCloudUpdated(() => {
       api.getState().then((s) => setDb(s.db));
     });
+    const updateTimer = setTimeout(() => {
+      api
+        .checkForUpdates()
+        .then((res) => {
+          if (res.ok && res.hasUpdate) {
+            setUpdateBanner(res);
+          }
+        })
+        .catch(() => {});
+    }, 3000);
     return () => {
+      clearTimeout(updateTimer);
       unsub();
       unsubCloud();
     };
@@ -462,6 +475,43 @@ export const App: React.FC = () => {
       />
 
       <main className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
+        {updateBanner?.hasUpdate && (
+          <div
+            className={`px-6 py-2.5 border-b flex items-center justify-between gap-3 text-[13px] ${
+              dark
+                ? 'bg-[#004A77]/50 border-[#004A77] text-[#C2E7FF]'
+                : 'bg-[#E8F0FE] border-[#C2D7FC] text-[#041E49]'
+            }`}
+          >
+            <div className="flex items-center gap-2 font-medium">
+              <Sparkles className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA] shrink-0" />
+              <span>
+                Nova atualização disponível: <strong>Orbit Profiles v{updateBanner.latestVersion}</strong> (você está na v{updateBanner.currentVersion})
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {updateBanner.releaseUrl && (
+                <a
+                  href={updateBanner.releaseUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[12px] font-semibold bg-[#0B57D0] text-white hover:bg-[#0842A0]"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Baixar Atualização
+                </a>
+              )}
+              <button
+                onClick={() => setUpdateBanner(null)}
+                className="p-1 rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+                title="Dispensar"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {activeSection === 'dashboard' && (
           <DashboardView
             dark={dark}
