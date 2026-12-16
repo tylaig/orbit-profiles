@@ -218,7 +218,32 @@ export class ChromeImporter {
           const profilePath = path.join(root, dirName);
           if (!fs.existsSync(profilePath)) continue;
 
-          const typeInfo = detectAccountType(info);
+          // Also read Preferences -> sync.ai_subscription_tier & account_info[0].hd if Local State is stale
+          let prefTier = Number(info.ai_subscription_tier || 0);
+          let prefHd = info.hosted_domain;
+          try {
+            const prefPath = path.join(profilePath, 'Preferences');
+            if (fs.existsSync(prefPath)) {
+              const pref = JSON.parse(fs.readFileSync(prefPath, 'utf-8')) as {
+                sync?: { ai_subscription_tier?: number };
+                account_info?: Array<{ hd?: string }>;
+              };
+              if (pref.sync?.ai_subscription_tier && pref.sync.ai_subscription_tier > prefTier) {
+                prefTier = pref.sync.ai_subscription_tier;
+              }
+              if ((!prefHd || prefHd === 'NO_HOSTED_DOMAIN') && pref.account_info?.[0]?.hd) {
+                prefHd = pref.account_info[0].hd;
+              }
+            }
+          } catch {
+            // ignore unreadable Preferences
+          }
+
+          const typeInfo = detectAccountType({
+            ...info,
+            ai_subscription_tier: prefTier,
+            hosted_domain: prefHd,
+          });
           results.push({
             id: `${browser}::${dirName}`,
             browserName: browser,
@@ -231,7 +256,7 @@ export class ChromeImporter {
             accountType: typeInfo.accountType,
             accountTypeLabel: typeInfo.accountTypeLabel,
             hostedDomain: typeInfo.hostedDomain,
-            aiSubscriptionTier: Number(info.ai_subscription_tier || 0),
+            aiSubscriptionTier: prefTier,
           });
         }
       } catch {

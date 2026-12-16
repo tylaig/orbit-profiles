@@ -112,31 +112,6 @@ export const ImportChromeModal: React.FC<ImportChromeModalProps> = ({
     });
   }, [detected, search, typeFilter]);
 
-  const changeAccountType = (id: string, nextType: ChromeAccountType) => {
-    const labelMap: Record<ChromeAccountType, string> = {
-      google_ai_ultra: 'Google AI Ultra',
-      google_ai_pro: 'Google AI Pro',
-      google_ai_plus: 'Google AI Plus',
-      workspace: 'Google Workspace',
-      personal: 'Google Pessoal',
-      local: 'Perfil Local',
-    };
-    setDetected((prev) =>
-      prev.map((item) =>
-        item.id === id
-          ? {
-              ...item,
-              accountType: nextType,
-              accountTypeLabel:
-                nextType === 'workspace' && item.hostedDomain
-                  ? `Workspace (${item.hostedDomain})`
-                  : labelMap[nextType],
-            }
-          : item
-      )
-    );
-  };
-
   if (!open) return null;
 
   const toggle = (id: string) => {
@@ -442,31 +417,7 @@ export const ImportChromeModal: React.FC<ImportChromeModalProps> = ({
                       </div>
                     </div>
                   </div>
-                  <div
-                    className="flex items-center gap-2 shrink-0"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <select
-                      value={item.accountType}
-                      onChange={(e) =>
-                        changeAccountType(item.id, e.target.value as ChromeAccountType)
-                      }
-                      title="Ajustar tipo/plano da conta"
-                      className={`text-[11.5px] px-2.5 py-1 rounded-full border outline-none cursor-pointer ${
-                        dark
-                          ? 'bg-[#1E1F20] border-[#3C4043] text-[#E3E3E3]'
-                          : 'bg-white border-[#D2D6DC] text-[#444746]'
-                      }`}
-                    >
-                      <option value="google_ai_ultra">Google AI Ultra</option>
-                      <option value="google_ai_pro">Google AI Pro</option>
-                      <option value="google_ai_plus">Google AI Plus</option>
-                      <option value="workspace">Workspace / Corp</option>
-                      <option value="personal">Google Pessoal</option>
-                      <option value="local">Perfil Local</option>
-                    </select>
-                    {checked && <CheckCircle2 className="w-4 h-4 text-[#0B57D0] shrink-0" />}
-                  </div>
+                  {checked && <CheckCircle2 className="w-4 h-4 text-[#0B57D0] shrink-0" />}
                 </label>
               );
             })
