@@ -117,6 +117,7 @@ const api: OrbitAPI = {
   importProfileCookies: (profileId: string) =>
     ipcRenderer.invoke('orbit:import-profile-cookies', profileId),
   checkForUpdates: () => ipcRenderer.invoke('orbit:check-for-updates'),
+  getChromeVersionInfo: () => ipcRenderer.invoke('orbit:get-chrome-version-info'),
 
   // Settings
   updateSettings: (patch: Partial<AppSettings>) =>

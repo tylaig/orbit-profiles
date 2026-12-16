@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   LayoutGrid,
   Activity,
@@ -12,15 +12,18 @@ import {
   Trash2,
   ShieldCheck,
   Search,
+  Chrome,
 } from 'lucide-react';
 import {
   ActivityLogEntry,
   BackupRecord,
   BrowserProfile,
+  ChromeVersionInfo,
   Project,
   RunningProfileInfo,
 } from '../types/orbit';
 import { formatBytes, formatRelativeDate, getInitials } from '../lib/format';
+import { getOrbitAPI } from '../lib/api';
 
 interface DashboardViewProps {
   dark: boolean;
@@ -63,6 +66,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenCommandPalette,
   onClearLogs,
 }) => {
+  const [chromeInfo, setChromeInfo] = useState<ChromeVersionInfo | null>(null);
+
+  useEffect(() => {
+    getOrbitAPI()
+      .getChromeVersionInfo()
+      .then(setChromeInfo)
+      .catch(() => {});
+  }, []);
+
   const runningSet = new Set(running.map((r) => r.profileId));
   const totalDisk = profiles.reduce((acc, p) => acc + (p.diskSizeBytes || 0), 0);
   const profilesWithoutBackup = profiles.filter((p) => !p.lastBackupAt);
@@ -79,7 +91,33 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Header + Ctrl+K Quick Bar */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="font-display font-semibold text-[22px] tracking-tight">Visão Geral</h1>
+          <div className="flex items-center gap-3 flex-wrap">
+            <h1 className="font-display font-semibold text-[22px] tracking-tight">Visão Geral</h1>
+            {chromeInfo?.installedVersion && (
+              <span
+                title={
+                  chromeInfo.hasUpdate
+                    ? `Nova versão estável do Chrome disponível: ${chromeInfo.latestVersion}`
+                    : 'Google Chrome atualizado'
+                }
+                className={`inline-flex items-center gap-1.5 text-[11.5px] font-medium px-3 py-1 rounded-full border ${
+                  chromeInfo.hasUpdate
+                    ? 'bg-amber-500/15 border-amber-500/30 text-amber-700 dark:text-amber-300'
+                    : dark
+                      ? 'bg-[#282A2C] border-[#3C4043] text-[#C4C7C5]'
+                      : 'bg-white border-[#D2D6DC] text-[#444746]'
+                }`}
+              >
+                <Chrome className="w-3.5 h-3.5 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                <span className="font-mono">Chrome {chromeInfo.installedVersion}</span>
+                {chromeInfo.hasUpdate && chromeInfo.latestVersion && (
+                  <span className="font-sans font-semibold">
+                    • Update {chromeInfo.latestVersion}
+                  </span>
+                )}
+              </span>
+            )}
+          </div>
           <p className={`text-[13px] ${dark ? 'text-[#8E918F]' : 'text-[#5F6368]'}`}>
             Resumo operacional dos seus projetos, navegadores isolados e backups.
           </p>

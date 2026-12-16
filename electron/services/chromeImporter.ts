@@ -91,6 +91,7 @@ function detectAccountType(info: {
   is_managed?: number | boolean;
   enterprise_label?: string;
   user_name?: string;
+  name?: string;
 }): { accountType: ChromeAccountType; accountTypeLabel: string; hostedDomain?: string } {
   const tier = Number(info.ai_subscription_tier || 0);
   const hd =
@@ -98,19 +99,27 @@ function detectAccountType(info: {
       ? info.hosted_domain.trim()
       : undefined;
   const email = (info.user_name || '').trim();
+  const displayName = (info.name || '').toLowerCase();
   const isManaged = Boolean(info.is_managed) || Boolean(info.enterprise_label);
 
-  if (tier >= 2) {
+  if (tier >= 2 || /\b(gemini\s*ultra|ai\s*ultra|ultra)\b/i.test(displayName)) {
     return {
       accountType: 'google_ai_ultra',
       accountTypeLabel: hd ? `Google AI Ultra • ${hd}` : 'Google AI Ultra',
       hostedDomain: hd,
     };
   }
-  if (tier === 1) {
+  if (tier === 1 || /\b(google\s*pro|ai\s*pro|gemini\s*pro)\b/i.test(displayName)) {
     return {
       accountType: 'google_ai_pro',
       accountTypeLabel: hd ? `Google AI Pro • ${hd}` : 'Google AI Pro',
+      hostedDomain: hd,
+    };
+  }
+  if (/\b(google\s*plus|ai\s*plus|gemini\s*plus|one\s*plus)\b/i.test(displayName)) {
+    return {
+      accountType: 'google_ai_plus',
+      accountTypeLabel: hd ? `Google AI Plus • ${hd}` : 'Google AI Plus',
       hostedDomain: hd,
     };
   }
@@ -234,9 +243,10 @@ export class ChromeImporter {
     const rank: Record<ChromeAccountType, number> = {
       google_ai_ultra: 0,
       google_ai_pro: 1,
-      workspace: 2,
-      personal: 3,
-      local: 4,
+      google_ai_plus: 2,
+      workspace: 3,
+      personal: 4,
+      local: 5,
     };
     return results.sort(
       (a, b) => rank[a.accountType] - rank[b.accountType] || a.displayName.localeCompare(b.displayName)
@@ -282,9 +292,10 @@ export class ChromeImporter {
       const colorByType: Record<ChromeAccountType, string> = {
         google_ai_ultra: '#F29900',
         google_ai_pro: '#9334E6',
+        google_ai_plus: '#007B83',
         workspace: '#1A73E8',
         personal: '#1E8E3E',
-        local: '#007B83',
+        local: '#5F6368',
       };
 
       const tags = ['Chrome', source.accountTypeLabel];

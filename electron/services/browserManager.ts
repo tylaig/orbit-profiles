@@ -2,9 +2,10 @@ import fs from 'fs';
 import path from 'path';
 import net from 'net';
 import http from 'http';
-import { ChildProcess, spawn } from 'child_process';
+import { ChildProcess, execFileSync, spawn } from 'child_process';
 import {
   BrowserProfile,
+  ChromeVersionInfo,
   ProxyConfig,
   ProxyTestResult,
   RunningProfileInfo,
@@ -399,5 +400,87 @@ chrome.webRequest.onAuthRequired.addListener(
     }
 
     return tcpResult;
+  }
+
+  public async getChromeVersionInfo(): Promise<ChromeVersionInfo> {
+    const chromePath = this.db.getState().settings.chromeExecutablePath || '';
+    let installedVersion: string | null = null;
+
+    if (chromePath && fs.existsSync(chromePath)) {
+      if (process.platform === 'win32') {
+        // On Windows, Chrome stores version-named subfolders next to chrome.exe
+        try {
+          const appDir = path.dirname(chromePath);
+          const entries = fs.readdirSync(appDir, { withFileTypes: true });
+          const verDir = entries
+            .filter((e) => e.isDirectory() && /^\d+\.\d+\.\d+\.\d+$/.test(e.name))
+            .map((e) => e.name)
+            .sort()
+            .pop();
+          if (verDir) installedVersion = verDir;
+        } catch {
+          // ignore
+        }
+      } else {
+        try {
+          const out = execFileSync(chromePath, ['--version'], {
+            encoding: 'utf-8',
+            timeout: 4000,
+          }).trim();
+          const match = out.match(/(\d+\.\d+\.\d+\.\d+)/);
+          installedVersion = match ? match[1] : out;
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    const platformKey =
+      process.platform === 'win32' ? 'win64' : process.platform === 'darwin' ? 'mac_arm64' : 'linux';
+
+    let latestVersion: string | null = null;
+    try {
+      const res = await fetch(
+        `https://versionhistory.googleapis.com/v1/chrome/platforms/${platformKey}/channels/stable/versions?pageSize=1`
+      );
+      if (res.ok) {
+        const data = (await res.json()) as { versions?: Array<{ version?: string }> };
+        latestVersion = data.versions?.[0]?.version || null;
+      }
+    } catch {
+      // Offline or unreachable
+    }
+
+    const compareVersions = (a: string, b: string): number => {
+      const pa = a.split('.').map(Number);
+      const pb = b.split('.').map(Number);
+      for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+        const diff = (pa[i] || 0) - (pb[i] || 0);
+        if (diff !== 0) return diff;
+      }
+      return 0;
+    };
+
+    const hasUpdate = Boolean(
+      installedVersion && latestVersion && compareVersions(latestVersion, installedVersion) > 0
+    );
+
+    const updateHint =
+      process.platform === 'win32'
+        ? 'Abra o Google Chrome em chrome://settings/help ou baixe o instalador oficial.'
+        : process.platform === 'darwin'
+          ? 'Abra o Google Chrome em chrome://settings/help para atualizar.'
+          : 'No Fedora/Linux, execute: sudo dnf upgrade google-chrome-stable (ou apt upgrade google-chrome-stable).';
+
+    return {
+      ok: Boolean(installedVersion),
+      installedVersion,
+      latestVersion,
+      hasUpdate,
+      executablePath: chromePath,
+      platform: process.platform,
+      updateHint,
+      downloadUrl: 'https://www.google.com/chrome/',
+    };
   }
 }

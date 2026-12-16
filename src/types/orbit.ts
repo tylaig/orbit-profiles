@@ -181,6 +181,7 @@ export interface ProxyTestResult {
 export type ChromeAccountType =
   | 'google_ai_ultra'
   | 'google_ai_pro'
+  | 'google_ai_plus'
   | 'workspace'
   | 'personal'
   | 'local';
@@ -234,6 +235,17 @@ export interface UpdateCheckResult {
   hasUpdate?: boolean;
   releaseUrl?: string;
   message?: string;
+}
+
+export interface ChromeVersionInfo {
+  ok: boolean;
+  installedVersion: string | null;
+  latestVersion: string | null;
+  hasUpdate: boolean;
+  executablePath: string;
+  platform: string;
+  updateHint: string;
+  downloadUrl: string;
 }
 
 export interface OrbitAPI {
@@ -314,6 +326,7 @@ export interface OrbitAPI {
   exportProfileCookies: (profileId: string) => Promise<{ ok: boolean; message: string }>;
   importProfileCookies: (profileId: string) => Promise<{ ok: boolean; message: string }>;
   checkForUpdates: () => Promise<UpdateCheckResult>;
+  getChromeVersionInfo: () => Promise<ChromeVersionInfo>;
 
   // Settings
   updateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>;

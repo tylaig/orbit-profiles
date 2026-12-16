@@ -430,6 +430,8 @@ function registerIpcHandlers(): void {
     }
   });
 
+  ipcMain.handle('orbit:get-chrome-version-info', () => browserManager.getChromeVersionInfo());
+
   // Settings
   ipcMain.handle('orbit:update-settings', (_e, patch: Partial<AppSettings>) =>
     dbService.updateSettings(patch)

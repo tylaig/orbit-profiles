@@ -423,10 +423,20 @@ function createWebFallbackAPI(): OrbitAPI {
     importProfileCookies: async () => ({ ok: true, message: 'Importado (preview).' }),
     checkForUpdates: async () => ({
       ok: true,
-      currentVersion: '4.0.0',
-      latestVersion: '4.0.0',
+      currentVersion: '4.2.0',
+      latestVersion: '4.2.0',
       hasUpdate: false,
-      message: 'Você está na última versão (v4.0.0).',
+      message: 'Você está na última versão (v4.2.0).',
+    }),
+    getChromeVersionInfo: async () => ({
+      ok: true,
+      installedVersion: '151.0.7922.75',
+      latestVersion: '159.0.8154.107',
+      hasUpdate: true,
+      executablePath: '/usr/bin/google-chrome-stable',
+      platform: 'linux',
+      updateHint: 'sudo dnf upgrade google-chrome-stable',
+      downloadUrl: 'https://www.google.com/chrome/',
     }),
 
     updateSettings: async (patch: Partial<AppSettings>) => {

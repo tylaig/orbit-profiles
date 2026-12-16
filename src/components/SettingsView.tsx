@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Chrome,
   FolderSearch,
@@ -10,8 +10,9 @@ import {
   ShieldCheck,
   RefreshCw,
   ExternalLink,
+  AlertTriangle,
 } from 'lucide-react';
-import { AppSettings, UpdateCheckResult } from '../types/orbit';
+import { AppSettings, ChromeVersionInfo, UpdateCheckResult } from '../types/orbit';
 import { LANGUAGE_OPTIONS, TIMEZONE_OPTIONS } from '../lib/format';
 import { getOrbitAPI } from '../lib/api';
 
@@ -39,6 +40,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [lockMsg, setLockMsg] = useState<string | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [chromeInfo, setChromeInfo] = useState<ChromeVersionInfo | null>(null);
+  const [checkingChrome, setCheckingChrome] = useState(false);
+
+  const loadChromeVersion = async () => {
+    setCheckingChrome(true);
+    try {
+      const info = await getOrbitAPI().getChromeVersionInfo();
+      setChromeInfo(info);
+    } finally {
+      setCheckingChrome(false);
+    }
+  };
+
+  useEffect(() => {
+    loadChromeVersion();
+  }, []);
 
   const handleCheckUpdates = async () => {
     setCheckingUpdate(true);
@@ -188,12 +205,75 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       {/* Browser Engine Form */}
       <form onSubmit={handleSave} className={`${cardClass} space-y-4`}>
-        <div className="flex items-center gap-2.5">
-          <Chrome className="w-5 h-5 text-[#0B57D0]" />
-          <h2 className="font-display font-semibold text-[15.5px]">
-            Motor do Navegador (Google Chrome / Chromium)
-          </h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Chrome className="w-5 h-5 text-[#0B57D0]" />
+            <h2 className="font-display font-semibold text-[15.5px]">
+              Motor do Navegador (Google Chrome / Chromium)
+            </h2>
+          </div>
+
+          <button
+            type="button"
+            onClick={loadChromeVersion}
+            disabled={checkingChrome}
+            className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#0B57D0] dark:text-[#A8C7FA] hover:underline cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${checkingChrome ? 'animate-spin' : ''}`} />
+            Verificar versão do Chrome
+          </button>
         </div>
+
+        {/* Live Chrome Version & Update Status */}
+        {chromeInfo && (
+          <div
+            className={`rounded-2xl border p-3.5 flex flex-wrap items-center justify-between gap-3 ${
+              chromeInfo.hasUpdate
+                ? dark
+                  ? 'bg-amber-500/10 border-amber-500/35'
+                  : 'bg-[#FFFDF7] border-[#F6E2B3]'
+                : dark
+                  ? 'bg-[#1E8E3E]/15 border-[#1E8E3E]/35'
+                  : 'bg-[#E6F4EA] border-[#CEEAD6]'
+            }`}
+          >
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2 text-[13px] font-semibold">
+                {chromeInfo.hasUpdate ? (
+                  <AlertTriangle className="w-4 h-4 text-[#F29900]" />
+                ) : (
+                  <ShieldCheck className="w-4 h-4 text-[#1E8E3E]" />
+                )}
+                <span>
+                  Chrome instalado:{' '}
+                  <span className="font-mono">{chromeInfo.installedVersion || 'Não detectado'}</span>
+                </span>
+                {chromeInfo.latestVersion && (
+                  <span className="text-[11.5px] font-normal opacity-80">
+                    (Última estável Google: <span className="font-mono">{chromeInfo.latestVersion}</span>)
+                  </span>
+                )}
+              </div>
+              <p className="text-[12px] opacity-75">
+                {chromeInfo.hasUpdate
+                  ? chromeInfo.updateHint
+                  : 'Seu Google Chrome está atualizado com a versão mais recente.'}
+              </p>
+            </div>
+
+            {chromeInfo.hasUpdate && (
+              <a
+                href={chromeInfo.downloadUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[12px] font-semibold bg-[#0B57D0] text-white hover:bg-[#0842A0]"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                Atualizar Chrome
+              </a>
+            )}
+          </div>
+        )}
 
         {settings.detectedBrowsers.length > 0 && (
           <div>
