@@ -88,6 +88,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   const [saving, setSaving] = useState(false);
 
+  const editingId = editing?.id || null;
+
   useEffect(() => {
     if (!open) return;
     setTab('general');
@@ -132,7 +134,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       setWebrtcProtection(true);
       setCredentials([]);
     }
-  }, [open, editing, defaultProjectId, projects, proxies]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, editingId]);
 
   if (!open) return null;
 

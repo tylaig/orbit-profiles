@@ -31,6 +31,8 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
   const [extensionPaths, setExtensionPaths] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
+  const editingId = editing?.id || null;
+
   useEffect(() => {
     if (open) {
       setName(editing?.name || '');
@@ -38,7 +40,8 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
       setColor(editing?.color || '#1A73E8');
       setExtensionPaths(editing?.extensionPaths || []);
     }
-  }, [open, editing]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, editingId]);
 
   if (!open) return null;
 

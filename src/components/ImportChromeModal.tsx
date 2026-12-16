@@ -44,7 +44,8 @@ export const ImportChromeModal: React.FC<ImportChromeModalProps> = ({
       setTargetProjectId(defaultProjectId || projects[0]?.id || '');
       runScan();
     }
-  }, [open, defaultProjectId, projects]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   if (!open) return null;
 

@@ -55,6 +55,11 @@ export const App: React.FC = () => {
   const [importChromeOpen, setImportChromeOpen] = useState(false);
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    message: string;
+    onConfirm: () => Promise<void> | void;
+  } | null>(null);
 
   const showToast = useCallback((kind: 'success' | 'error', text: string) => {
     const id = Date.now();
@@ -143,17 +148,19 @@ export const App: React.FC = () => {
   };
 
   const handleDeleteProject = async (project: Project) => {
-    const ok = window.confirm(
-      `Excluir o projeto "${project.name}" e todos os perfis dentro dele? Esta ação não pode ser desfeita.`
-    );
-    if (!ok) return;
-    await api.deleteProject(project.id);
-    if (activeProjectId === project.id) {
-      setActiveSection('all');
-      setActiveProjectId(null);
-    }
-    showToast('success', `Projeto "${project.name}" excluído.`);
-    await refreshState();
+    setConfirmState({
+      title: 'Excluir Projeto',
+      message: `Excluir o projeto "${project.name}" e todos os perfis dentro dele? Esta ação não pode ser desfeita.`,
+      onConfirm: async () => {
+        await api.deleteProject(project.id);
+        if (activeProjectId === project.id) {
+          setActiveSection('all');
+          setActiveProjectId(null);
+        }
+        showToast('success', `Projeto "${project.name}" excluído.`);
+        await refreshState();
+      },
+    });
   };
 
   const handleSaveProfile = async (
@@ -177,13 +184,15 @@ export const App: React.FC = () => {
   };
 
   const handleDeleteProfile = async (profile: BrowserProfile) => {
-    const ok = window.confirm(
-      `Excluir o perfil "${profile.name}" e todos os seus dados de navegação isolados?`
-    );
-    if (!ok) return;
-    await api.deleteProfile(profile.id);
-    showToast('success', `Perfil "${profile.name}" removido.`);
-    await refreshState();
+    setConfirmState({
+      title: 'Excluir Perfil',
+      message: `Excluir o perfil "${profile.name}" e todos os seus dados de navegação isolados?`,
+      onConfirm: async () => {
+        await api.deleteProfile(profile.id);
+        showToast('success', `Perfil "${profile.name}" removido.`);
+        await refreshState();
+      },
+    });
   };
 
   const handleLaunchProfile = async (profile: BrowserProfile) => {
@@ -223,48 +232,54 @@ export const App: React.FC = () => {
     action: 'launch' | 'stop' | 'backup' | 'clear_cache' | 'delete',
     selectedIds: string[]
   ) => {
-    if (action === 'delete') {
-      const ok = window.confirm(
-        `Excluir permanentemente ${selectedIds.length} perfil(is) selecionado(s)?`
-      );
-      if (!ok) return;
-    }
+    const execute = async () => {
+      let okCount = 0;
+      let totalFreed = 0;
 
-    let okCount = 0;
-    let totalFreed = 0;
-
-    for (const id of selectedIds) {
-      if (action === 'launch') {
-        const r = await api.launchProfile(id);
-        if (r.ok) okCount++;
-      } else if (action === 'stop') {
-        const r = await api.stopProfile(id);
-        if (r.ok) okCount++;
-      } else if (action === 'backup') {
-        const r = await api.backupProfile(id, false);
-        if (r.ok) okCount++;
-      } else if (action === 'clear_cache') {
-        const r = await api.clearProfileCache(id);
-        if (r.ok) {
+      for (const id of selectedIds) {
+        if (action === 'launch') {
+          const r = await api.launchProfile(id);
+          if (r.ok) okCount++;
+        } else if (action === 'stop') {
+          const r = await api.stopProfile(id);
+          if (r.ok) okCount++;
+        } else if (action === 'backup') {
+          const r = await api.backupProfile(id, false);
+          if (r.ok) okCount++;
+        } else if (action === 'clear_cache') {
+          const r = await api.clearProfileCache(id);
+          if (r.ok) {
+            okCount++;
+            totalFreed += r.freedBytes;
+          }
+        } else if (action === 'delete') {
+          await api.deleteProfile(id);
           okCount++;
-          totalFreed += r.freedBytes;
         }
-      } else if (action === 'delete') {
-        await api.deleteProfile(id);
-        okCount++;
       }
+
+      await refreshState();
+
+      const labels: Record<typeof action, string> = {
+        launch: `${okCount} navegador(es) aberto(s).`,
+        stop: `${okCount} navegador(es) encerrado(s).`,
+        backup: `${okCount} backup(s) salvo(s) no cofre.`,
+        clear_cache: `Cache limpo em ${okCount} perfil(is) (${formatBytes(totalFreed)} liberados).`,
+        delete: `${okCount} perfil(is) excluído(s).`,
+      };
+      showToast('success', labels[action]);
+    };
+
+    if (action === 'delete') {
+      setConfirmState({
+        title: 'Excluir Perfis Selecionados',
+        message: `Excluir permanentemente ${selectedIds.length} perfil(is) selecionado(s)?`,
+        onConfirm: execute,
+      });
+      return;
     }
 
-    await refreshState();
-
-    const labels: Record<typeof action, string> = {
-      launch: `${okCount} navegador(es) aberto(s).`,
-      stop: `${okCount} navegador(es) encerrado(s).`,
-      backup: `${okCount} backup(s) salvo(s) no cofre.`,
-      clear_cache: `Cache limpo em ${okCount} perfil(is) (${formatBytes(totalFreed)} liberados).`,
-      delete: `${okCount} perfil(is) excluído(s).`,
-    };
-    showToast('success', labels[action]);
+    await execute();
   };
 
   const handleBackupProfile = async (profile: BrowserProfile, saveAs = false) => {
@@ -655,6 +670,44 @@ export const App: React.FC = () => {
           handleUpdateSettings({ theme: dark ? 'light' : 'dark' })
         }
       />
+
+      {/* Material 3 Confirmation Modal (avoids native window.confirm Electron focus bug) */}
+      {confirmState && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-[2px] p-4">
+          <div
+            className={`w-full max-w-[420px] rounded-[28px] shadow-2xl border p-6 space-y-4 ${
+              dark
+                ? 'bg-[#1E1F20] border-[#3C4043] text-[#E3E3E3]'
+                : 'bg-white border-[#E1E5EB] text-[#1F1F1F]'
+            }`}
+          >
+            <h3 className="font-display font-semibold text-[18px]">{confirmState.title}</h3>
+            <p className={`text-[13.5px] leading-relaxed ${dark ? 'text-[#C4C7C5]' : 'text-[#444746]'}`}>
+              {confirmState.message}
+            </p>
+            <div className="pt-2 flex items-center justify-end gap-2.5">
+              <button
+                onClick={() => setConfirmState(null)}
+                className={`px-5 py-2 rounded-full text-[13.5px] font-medium cursor-pointer ${
+                  dark ? 'hover:bg-[#282A2C] text-[#A8C7FA]' : 'hover:bg-[#F0F4F9] text-[#0B57D0]'
+                }`}
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={async () => {
+                  const fn = confirmState.onConfirm;
+                  setConfirmState(null);
+                  await fn();
+                }}
+                className="px-5 py-2 rounded-full text-[13.5px] font-semibold bg-[#D93025] text-white hover:bg-[#B3261E] cursor-pointer"
+              >
+                Excluir
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Google Material 3 Snackbar Toast */}
       {toast && (
