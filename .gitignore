@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+dist-electron/
+release/
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# Backups & local runtime files
+*.orbit.zip
+*.orbit.enc
+*.log
+npm-debug.log*
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

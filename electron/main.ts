@@ -1,0 +1,393 @@
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell, Tray } from 'electron';
+import path from 'path';
+import fs from 'fs';
+import { DatabaseService } from './services/database';
+import { BrowserManager } from './services/browserManager';
+import { BackupManager } from './services/backupManager';
+import { SupabaseService } from './services/supabaseService';
+import {
+  AppSettings,
+  BrowserProfile,
+  CloudSyncConfig,
+  Project,
+  ProxyConfig,
+  RunningProfileInfo,
+  SavedProxy,
+} from '../src/types/orbit';
+
+let mainWindow: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let isQuitting = false;
+let dbService: DatabaseService;
+let browserManager: BrowserManager;
+let backupManager: BackupManager;
+let supabaseService: SupabaseService;
+
+function getIconPath(): string {
+  return path.join(__dirname, '..', '..', 'build', 'icon.png');
+}
+
+function updateTrayMenu(runningCount = 0): void {
+  if (!tray) return;
+  const menu = Menu.buildFromTemplate([
+    {
+      label: `Orbit Profiles (${runningCount} ativo${runningCount === 1 ? '' : 's'})`,
+      enabled: false,
+    },
+    { type: 'separator' },
+    {
+      label: 'Abrir Painel',
+      click: () => {
+        if (mainWindow) {
+          mainWindow.show();
+          mainWindow.focus();
+        } else {
+          createWindow();
+        }
+      },
+    },
+    {
+      label: 'Encerrar Todos os Navegadores',
+      enabled: runningCount > 0,
+      click: () => browserManager.stopAll(),
+    },
+    { type: 'separator' },
+    {
+      label: 'Sair do Orbit Profiles',
+      click: () => {
+        isQuitting = true;
+        app.quit();
+      },
+    },
+  ]);
+  tray.setContextMenu(menu);
+}
+
+function createTray(): void {
+  try {
+    const iconPath = getIconPath();
+    if (!fs.existsSync(iconPath)) return;
+    const img = nativeImage.createFromPath(iconPath).resize({ width: 22, height: 22 });
+    tray = new Tray(img);
+    tray.setToolTip('Orbit Profiles — Navegadores Multiperfis');
+    tray.on('click', () => {
+      if (mainWindow) {
+        if (mainWindow.isVisible()) {
+          mainWindow.focus();
+        } else {
+          mainWindow.show();
+        }
+      }
+    });
+    updateTrayMenu(0);
+  } catch {
+    // Tray optional on minimal desktop environments
+  }
+}
+
+function createWindow(): void {
+  const iconPath = getIconPath();
+  mainWindow = new BrowserWindow({
+    width: 1400,
+    height: 900,
+    minWidth: 1020,
+    minHeight: 680,
+    title: 'Orbit Profiles — Navegadores Multiperfis & Projetos',
+    icon: fs.existsSync(iconPath) ? iconPath : undefined,
+    backgroundColor: '#F8FAFD',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+
+  const isDev = !app.isPackaged && process.env.ORBIT_PROD !== '1';
+  const distIndex = path.join(__dirname, '..', '..', 'dist', 'index.html');
+
+  if (isDev && !fs.existsSync(distIndex)) {
+    mainWindow.loadURL('http://localhost:5173');
+  } else if (process.env.VITE_DEV_SERVER_URL) {
+    mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
+  } else if (fs.existsSync(distIndex)) {
+    mainWindow.loadFile(distIndex);
+  } else {
+    mainWindow.loadURL('http://localhost:5173');
+  }
+
+  mainWindow.on('close', (e) => {
+    if (!isQuitting && tray) {
+      e.preventDefault();
+      mainWindow?.hide();
+    }
+  });
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+}
+
+function registerIpcHandlers(): void {
+  ipcMain.handle('orbit:get-state', () => {
+    return {
+      db: dbService.getState(),
+      running: browserManager.getRunningList(),
+      isElectron: true,
+    };
+  });
+
+  // Projects
+  ipcMain.handle('orbit:create-project', (_e, input: Omit<Project, 'id' | 'createdAt' | 'updatedAt'>) =>
+    dbService.createProject(input)
+  );
+  ipcMain.handle('orbit:update-project', (_e, id: string, patch: Partial<Project>) =>
+    dbService.updateProject(id, patch)
+  );
+  ipcMain.handle('orbit:delete-project', (_e, id: string) => {
+    const profiles = dbService.getState().profiles.filter((p) => p.projectId === id);
+    for (const p of profiles) {
+      browserManager.stopProfile(p.id);
+    }
+    dbService.deleteProject(id);
+    return { ok: true };
+  });
+  ipcMain.handle('orbit:pick-extension-folder', async () => {
+    if (!mainWindow) return null;
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Selecionar Pasta de Extensão Chrome (descompactada com manifest.json)',
+      properties: ['openDirectory'],
+    });
+    if (res.canceled || res.filePaths.length === 0) return null;
+    return res.filePaths[0];
+  });
+
+  // Profiles
+  ipcMain.handle('orbit:create-profile', (_e, input: Omit<BrowserProfile, 'id' | 'createdAt' | 'updatedAt'>) =>
+    dbService.createProfile(input)
+  );
+  ipcMain.handle('orbit:update-profile', (_e, id: string, patch: Partial<BrowserProfile>) =>
+    dbService.updateProfile(id, patch)
+  );
+  ipcMain.handle('orbit:duplicate-profile', (_e, id: string) =>
+    dbService.duplicateProfile(id)
+  );
+  ipcMain.handle('orbit:delete-profile', (_e, id: string) => {
+    browserManager.stopProfile(id);
+    dbService.deleteProfile(id);
+    return { ok: true };
+  });
+  ipcMain.handle('orbit:open-profile-folder', async (_e, id: string) => {
+    const dir = dbService.getProfileDataDir(id);
+    fs.mkdirSync(dir, { recursive: true });
+    await shell.openPath(dir);
+    return { ok: true };
+  });
+  ipcMain.handle('orbit:clear-profile-cache', (_e, id: string) =>
+    browserManager.clearProfileCache(id)
+  );
+
+  // Browser runtime
+  ipcMain.handle('orbit:launch-profile', async (_e, id: string) => {
+    if (supabaseService.isAuthenticated()) {
+      const lock = await supabaseService.acquireProfileLock(id);
+      if (!lock.ok && lock.warning) {
+        return { ok: false, error: lock.warning };
+      }
+    }
+    return browserManager.launchProfile(id);
+  });
+  ipcMain.handle('orbit:stop-profile', async (_e, id: string) => {
+    const res = browserManager.stopProfile(id);
+    if (supabaseService.isAuthenticated()) {
+      supabaseService.releaseProfileLock(id).catch(() => {});
+    }
+    return res;
+  });
+
+  // Proxies
+  ipcMain.handle('orbit:create-proxy', (_e, input: Omit<SavedProxy, 'id' | 'createdAt'>) =>
+    dbService.createProxy(input)
+  );
+  ipcMain.handle('orbit:update-proxy', (_e, id: string, patch: Partial<SavedProxy>) =>
+    dbService.updateProxy(id, patch)
+  );
+  ipcMain.handle('orbit:delete-proxy', (_e, id: string) => {
+    dbService.deleteProxy(id);
+    return { ok: true };
+  });
+  ipcMain.handle('orbit:test-proxy', (_e, proxy: ProxyConfig) => browserManager.testProxy(proxy));
+
+  // Backups & Cloud Sync
+  ipcMain.handle('orbit:backup-profile', async (_e, id: string, saveAs?: boolean) => {
+    let customPath: string | undefined;
+    if (saveAs && mainWindow) {
+      const profile = dbService.getProfile(id);
+      const isEnc = Boolean(dbService.getState().settings.cloudSync.encryptionPassword?.trim());
+      const ext = isEnc ? 'enc' : 'zip';
+      const res = await dialog.showSaveDialog(mainWindow, {
+        title: 'Exportar Backup do Perfil',
+        defaultPath: `${profile?.name || 'perfil'}.orbit.${ext}`,
+        filters: [{ name: `Backup Orbit (.orbit.${ext})`, extensions: [ext] }],
+      });
+      if (res.canceled || !res.filePath) {
+        return { ok: false, error: 'Exportação cancelada.' };
+      }
+      customPath = res.filePath;
+    }
+    return backupManager.backupProfile(id, customPath);
+  });
+
+  ipcMain.handle('orbit:backup-project', async (_e, projectId: string) => {
+    return backupManager.backupProject(projectId);
+  });
+
+  ipcMain.handle('orbit:import-profile-backup', async (_e, targetProjectId: string) => {
+    if (!mainWindow) return { ok: false, error: 'Janela principal indisponível.' };
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Importar Backup de Perfil (.orbit.zip ou .orbit.enc)',
+      properties: ['openFile'],
+      filters: [{ name: 'Backup Orbit (.zip, .enc)', extensions: ['zip', 'enc'] }],
+    });
+    if (res.canceled || res.filePaths.length === 0) {
+      return { ok: false, error: 'Importação cancelada.' };
+    }
+    return backupManager.importProfileFromZip(res.filePaths[0], targetProjectId);
+  });
+
+  ipcMain.handle('orbit:restore-backup-record', (_e, backupId: string, targetProjectId?: string) => {
+    const rec = dbService.getBackupRecord(backupId);
+    if (!rec) return { ok: false, error: 'Registro de backup não encontrado.' };
+    const state = dbService.getState();
+    const projectId = targetProjectId || state.projects[0]?.id;
+    if (!projectId) return { ok: false, error: 'Crie um projeto antes de restaurar um perfil.' };
+    return backupManager.importProfileFromZip(rec.filePath, projectId);
+  });
+
+  ipcMain.handle('orbit:delete-backup-record', (_e, backupId: string) => {
+    dbService.deleteBackupRecord(backupId);
+    return { ok: true };
+  });
+
+  ipcMain.handle('orbit:reveal-backup-file', (_e, backupId: string) => {
+    const rec = dbService.getBackupRecord(backupId);
+    if (rec && fs.existsSync(rec.filePath)) {
+      shell.showItemInFolder(rec.filePath);
+    }
+    return { ok: true };
+  });
+
+  ipcMain.handle('orbit:test-cloud-connection', (_e, config: CloudSyncConfig) =>
+    backupManager.testCloudConnection(config)
+  );
+  ipcMain.handle('orbit:upload-backup-to-cloud', (_e, backupId: string) =>
+    backupManager.uploadBackupToCloud(backupId)
+  );
+  ipcMain.handle('orbit:list-cloud-backups', () => backupManager.listCloudBackups());
+  ipcMain.handle('orbit:download-cloud-backup', (_e, cloudKey: string, targetProjectId: string) =>
+    backupManager.downloadCloudBackup(cloudKey, targetProjectId)
+  );
+
+  // Security & Activity Logs
+  ipcMain.handle('orbit:set-app-lock', (_e, enabled: boolean, pin?: string) =>
+    dbService.setAppLock(enabled, pin)
+  );
+  ipcMain.handle('orbit:verify-app-lock', (_e, pin: string) => dbService.verifyAppLock(pin));
+  ipcMain.handle('orbit:clear-activity-logs', () => {
+    dbService.clearActivityLogs();
+    return { ok: true };
+  });
+
+  // Supabase Cloud & Auth
+  ipcMain.handle(
+    'orbit:supabase-configure',
+    (_e, url: string, anonKey: string, autoSyncOnLaunch?: boolean) =>
+      supabaseService.configure(url, anonKey, autoSyncOnLaunch)
+  );
+  ipcMain.handle('orbit:supabase-sign-in', (_e, email: string, password: string) =>
+    supabaseService.signIn(email, password)
+  );
+  ipcMain.handle(
+    'orbit:supabase-sign-up',
+    (_e, email: string, password: string, fullName: string) =>
+      supabaseService.signUp(email, password, fullName)
+  );
+  ipcMain.handle('orbit:supabase-sign-out', () => supabaseService.signOut());
+  ipcMain.handle('orbit:supabase-sync-now', () => supabaseService.syncNow());
+  ipcMain.handle('orbit:supabase-upload-backup', (_e, backupId: string) =>
+    supabaseService.uploadBackupToSupabase(backupId)
+  );
+  ipcMain.handle('orbit:supabase-pull-profile-session', (_e, profileId: string) =>
+    supabaseService.pullProfileSessionFromSupabase(profileId)
+  );
+
+  // Settings
+  ipcMain.handle('orbit:update-settings', (_e, patch: Partial<AppSettings>) =>
+    dbService.updateSettings(patch)
+  );
+
+  ipcMain.handle('orbit:pick-chrome-executable', async () => {
+    if (!mainWindow) return null;
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Selecionar Executável do Google Chrome / Chromium',
+      properties: ['openFile'],
+    });
+    if (res.canceled || res.filePaths.length === 0) return null;
+    return res.filePaths[0];
+  });
+}
+
+app.whenReady().then(() => {
+  dbService = new DatabaseService(app.getPath('userData'));
+  backupManager = new BackupManager(dbService);
+  supabaseService = new SupabaseService(dbService, backupManager);
+  browserManager = new BrowserManager(
+    dbService,
+    (running: RunningProfileInfo[]) => {
+      updateTrayMenu(running.length);
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('orbit:running-changed', running);
+      }
+    },
+    (closedProfileId: string) => {
+      if (supabaseService.isAuthenticated()) {
+        supabaseService.releaseProfileLock(closedProfileId).catch(() => {});
+      }
+      // Auto-backup on browser close if enabled!
+      const state = dbService.getState();
+      const cloud = state.settings.cloudSync;
+      if (cloud.autoBackupOnClose) {
+        const res = backupManager.backupProfile(closedProfileId);
+        if (res.ok && res.backup) {
+          if (supabaseService.isAuthenticated()) {
+            supabaseService.uploadBackupToSupabase(res.backup.id).catch(() => {});
+          } else if (cloud.enabled) {
+            backupManager.uploadBackupToCloud(res.backup.id).catch(() => {});
+          }
+        }
+      }
+    }
+  );
+
+  registerIpcHandlers();
+  createWindow();
+  createTray();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createWindow();
+    } else {
+      mainWindow?.show();
+    }
+  });
+});
+
+app.on('before-quit', () => {
+  isQuitting = true;
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin' && !tray) {
+    app.quit();
+  }
+});

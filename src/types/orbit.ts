@@ -1,0 +1,249 @@
+export type ProxyType = 'none' | 'http' | 'https' | 'socks5';
+
+export interface ProxyConfig {
+  type: ProxyType;
+  host: string;
+  port: number | string;
+  username?: string;
+  password?: string;
+}
+
+export interface SavedProxy {
+  id: string;
+  name: string;
+  type: Exclude<ProxyType, 'none'>;
+  host: string;
+  port: number;
+  username?: string;
+  password?: string;
+  country?: string;
+  city?: string;
+  publicIp?: string;
+  timezone?: string;
+  lastTestedAt?: string;
+  lastStatus?: 'ok' | 'error' | 'unknown';
+  latencyMs?: number;
+  createdAt: string;
+}
+
+export interface ProfileCredential {
+  id: string;
+  service: string;
+  username: string;
+  password: string;
+  totpSecret?: string;
+  notes?: string;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  description: string;
+  color: string;
+  icon: string;
+  extensionPaths?: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BrowserProfile {
+  id: string;
+  projectId: string;
+  name: string;
+  accountEmail?: string;
+  color: string;
+  tags: string[];
+  notes: string;
+  startupUrls: string[];
+  proxyMode: 'none' | 'saved' | 'custom';
+  savedProxyId?: string;
+  proxy: ProxyConfig;
+  userAgent: string;
+  language: string;
+  timezone: string;
+  windowSize: string;
+  webrtcProtection?: boolean;
+  credentials?: ProfileCredential[];
+  activeLockEmail?: string | null;
+  activeLockMachine?: string | null;
+  activeLockAt?: string | null;
+  latestCloudBackupPath?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  lastLaunchedAt?: string;
+  lastBackupAt?: string;
+  diskSizeBytes?: number;
+}
+
+export interface BackupRecord {
+  id: string;
+  kind: 'profile' | 'project';
+  targetId: string;
+  targetName: string;
+  projectName?: string;
+  filePath: string;
+  fileName: string;
+  sizeBytes: number;
+  encrypted?: boolean;
+  createdAt: string;
+  cloudStatus: 'local' | 'synced' | 'pending';
+  cloudKey?: string;
+}
+
+export interface CloudBackupItem {
+  key: string;
+  fileName: string;
+  sizeBytes: number;
+  lastModified: string;
+}
+
+export interface CloudSyncConfig {
+  enabled: boolean;
+  provider: 's3' | 'r2' | 'custom_http';
+  endpoint: string;
+  bucket: string;
+  region: string;
+  accessKey: string;
+  secretKey: string;
+  autoBackupOnClose: boolean;
+  encryptionPassword?: string;
+}
+
+export interface ActivityLogEntry {
+  id: string;
+  timestamp: string;
+  action:
+    | 'launch'
+    | 'stop'
+    | 'backup'
+    | 'restore'
+    | 'cloud_upload'
+    | 'cloud_download'
+    | 'cache_cleared'
+    | 'profile_created'
+    | 'project_created';
+  targetName: string;
+  details?: string;
+}
+
+export interface SupabaseSettings {
+  url: string;
+  anonKey: string;
+  autoSyncOnLaunch: boolean;
+  workspaceId?: string;
+  workspaceName?: string;
+  userId?: string;
+  userEmail?: string;
+  accessToken?: string;
+  refreshToken?: string;
+  lastSyncedAt?: string;
+}
+
+export interface AppSettings {
+  chromeExecutablePath: string;
+  detectedBrowsers: Array<{ name: string; path: string }>;
+  dataDirectory: string;
+  theme: 'light' | 'dark';
+  defaultLanguage: string;
+  defaultTimezone: string;
+  appLockEnabled?: boolean;
+  appLockPinHash?: string;
+  cloudSync: CloudSyncConfig;
+  supabase?: SupabaseSettings;
+}
+
+export interface OrbitDatabase {
+  projects: Project[];
+  profiles: BrowserProfile[];
+  proxies: SavedProxy[];
+  backups: BackupRecord[];
+  activityLogs: ActivityLogEntry[];
+  settings: AppSettings;
+}
+
+export interface RunningProfileInfo {
+  profileId: string;
+  pid: number;
+  startedAt: string;
+}
+
+export interface ProxyTestResult {
+  ok: boolean;
+  latencyMs?: number;
+  ip?: string;
+  country?: string;
+  countryCode?: string;
+  city?: string;
+  timezone?: string;
+  error?: string;
+}
+
+export interface OrbitAPI {
+  // Initial load & DB
+  getState: () => Promise<{
+    db: OrbitDatabase;
+    running: RunningProfileInfo[];
+    isElectron: boolean;
+  }>;
+
+  // Projects
+  createProject: (input: Omit<Project, 'id' | 'createdAt' | 'updatedAt'>) => Promise<Project>;
+  updateProject: (id: string, patch: Partial<Project>) => Promise<Project>;
+  deleteProject: (id: string) => Promise<{ ok: boolean }>;
+  pickExtensionFolder: () => Promise<string | null>;
+
+  // Profiles
+  createProfile: (input: Omit<BrowserProfile, 'id' | 'createdAt' | 'updatedAt'>) => Promise<BrowserProfile>;
+  updateProfile: (id: string, patch: Partial<BrowserProfile>) => Promise<BrowserProfile>;
+  duplicateProfile: (id: string) => Promise<BrowserProfile>;
+  deleteProfile: (id: string) => Promise<{ ok: boolean }>;
+  openProfileFolder: (id: string) => Promise<{ ok: boolean }>;
+  clearProfileCache: (id: string) => Promise<{ ok: boolean; freedBytes: number; error?: string }>;
+
+  // Browser runtime
+  launchProfile: (id: string) => Promise<{ ok: boolean; pid?: number; error?: string }>;
+  stopProfile: (id: string) => Promise<{ ok: boolean; error?: string }>;
+  onRunningChanged: (callback: (running: RunningProfileInfo[]) => void) => () => void;
+
+  // Proxies
+  createProxy: (input: Omit<SavedProxy, 'id' | 'createdAt'>) => Promise<SavedProxy>;
+  updateProxy: (id: string, patch: Partial<SavedProxy>) => Promise<SavedProxy>;
+  deleteProxy: (id: string) => Promise<{ ok: boolean }>;
+  testProxy: (proxy: ProxyConfig) => Promise<ProxyTestResult>;
+
+  // Backups & Cloud Sync
+  backupProfile: (id: string, saveAs?: boolean) => Promise<{ ok: boolean; backup?: BackupRecord; error?: string }>;
+  backupProject: (projectId: string) => Promise<{ ok: boolean; backup?: BackupRecord; error?: string }>;
+  importProfileBackup: (targetProjectId: string) => Promise<{ ok: boolean; profile?: BrowserProfile; error?: string }>;
+  restoreBackupRecord: (backupId: string, targetProjectId?: string) => Promise<{ ok: boolean; profile?: BrowserProfile; error?: string }>;
+  deleteBackupRecord: (backupId: string) => Promise<{ ok: boolean }>;
+  revealBackupFile: (backupId: string) => Promise<{ ok: boolean }>;
+  testCloudConnection: (config: CloudSyncConfig) => Promise<{ ok: boolean; message: string }>;
+  uploadBackupToCloud: (backupId: string) => Promise<{ ok: boolean; message: string }>;
+  listCloudBackups: () => Promise<{ ok: boolean; items: CloudBackupItem[]; error?: string }>;
+  downloadCloudBackup: (cloudKey: string, targetProjectId: string) => Promise<{ ok: boolean; profile?: BrowserProfile; error?: string }>;
+
+  // Security & Activity Logs
+  setAppLock: (enabled: boolean, pin?: string) => Promise<{ ok: boolean }>;
+  verifyAppLock: (pin: string) => Promise<{ ok: boolean }>;
+  clearActivityLogs: () => Promise<{ ok: boolean }>;
+
+  // Supabase Cloud & Auth
+  configureSupabase: (url: string, anonKey: string, autoSyncOnLaunch?: boolean) => Promise<{ ok: boolean; message: string }>;
+  supabaseSignIn: (email: string, password: string) => Promise<{ ok: boolean; email?: string; workspaceName?: string; error?: string }>;
+  supabaseSignUp: (email: string, password: string, fullName: string) => Promise<{ ok: boolean; message?: string; error?: string }>;
+  supabaseSignOut: () => Promise<{ ok: boolean }>;
+  supabaseSyncNow: () => Promise<{ ok: boolean; message: string }>;
+  supabaseUploadBackup: (backupId: string) => Promise<{ ok: boolean; message: string }>;
+  supabasePullProfileSession: (profileId: string) => Promise<{ ok: boolean; message: string }>;
+
+  // Settings
+  updateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>;
+  pickChromeExecutable: () => Promise<string | null>;
+}
+
+declare global {
+  interface Window {
+    orbitAPI?: OrbitAPI;
+  }
+}

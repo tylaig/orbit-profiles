@@ -1,0 +1,403 @@
+import fs from 'fs';
+import path from 'path';
+import net from 'net';
+import http from 'http';
+import { ChildProcess, spawn } from 'child_process';
+import {
+  BrowserProfile,
+  ProxyConfig,
+  ProxyTestResult,
+  RunningProfileInfo,
+} from '../../src/types/orbit';
+import { DatabaseService, getDirectorySize } from './database';
+
+interface RunningEntry {
+  profileId: string;
+  child: ChildProcess;
+  startedAt: string;
+}
+
+const CACHE_SUBDIRS = [
+  'Cache',
+  'Code Cache',
+  'GPUCache',
+  'GrShaderCache',
+  'ShaderCache',
+  'GraphiteDawnCache',
+  'DawnCache',
+  path.join('Service Worker', 'CacheStorage'),
+  path.join('Service Worker', 'ScriptCache'),
+];
+
+export class BrowserManager {
+  private running = new Map<string, RunningEntry>();
+  private db: DatabaseService;
+  private onChange: (running: RunningProfileInfo[]) => void;
+  private onProfileClosed?: (profileId: string) => void;
+
+  constructor(
+    db: DatabaseService,
+    onChange: (running: RunningProfileInfo[]) => void,
+    onProfileClosed?: (profileId: string) => void
+  ) {
+    this.db = db;
+    this.onChange = onChange;
+    this.onProfileClosed = onProfileClosed;
+  }
+
+  public getRunningList(): RunningProfileInfo[] {
+    return Array.from(this.running.values()).map((entry) => ({
+      profileId: entry.profileId,
+      pid: entry.child.pid || 0,
+      startedAt: entry.startedAt,
+    }));
+  }
+
+  public isRunning(profileId: string): boolean {
+    return this.running.has(profileId);
+  }
+
+  private resolveEffectiveProxy(profile: BrowserProfile): ProxyConfig | null {
+    if (profile.proxyMode === 'none') return null;
+    if (profile.proxyMode === 'saved' && profile.savedProxyId) {
+      const saved = this.db.getProxyById(profile.savedProxyId);
+      if (!saved) return null;
+      return {
+        type: saved.type,
+        host: saved.host,
+        port: saved.port,
+        username: saved.username,
+        password: saved.password,
+      };
+    }
+    if (profile.proxyMode === 'custom' && profile.proxy.type !== 'none' && profile.proxy.host && profile.proxy.port) {
+      return profile.proxy;
+    }
+    return null;
+  }
+
+  private ensureProxyAuthExtension(profileDir: string, proxy: ProxyConfig): string | null {
+    if (!proxy.username) return null;
+    const extDir = path.join(profileDir, '.orbit-proxy-auth');
+    fs.mkdirSync(extDir, { recursive: true });
+
+    const manifest = {
+      version: '1.0.0',
+      manifest_version: 3,
+      name: 'Orbit Proxy Auth Helper',
+      permissions: ['webRequest', 'webRequestAuthProvider'],
+      host_permissions: ['<all_urls>'],
+      background: {
+        service_worker: 'background.js',
+      },
+    };
+
+    const backgroundJs = `
+chrome.webRequest.onAuthRequired.addListener(
+  function () {
+    return {
+      authCredentials: {
+        username: ${JSON.stringify(proxy.username || '')},
+        password: ${JSON.stringify(proxy.password || '')}
+      }
+    };
+  },
+  { urls: ["<all_urls>"] },
+  ["blocking"]
+);
+`;
+
+    fs.writeFileSync(path.join(extDir, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf-8');
+    fs.writeFileSync(path.join(extDir, 'background.js'), backgroundJs, 'utf-8');
+    return extDir;
+  }
+
+  public clearProfileCache(profileId: string): { ok: boolean; freedBytes: number; error?: string } {
+    if (this.running.has(profileId)) {
+      return {
+        ok: false,
+        freedBytes: 0,
+        error: 'Feche o navegador deste perfil antes de limpar o cache.',
+      };
+    }
+    const profile = this.db.getProfile(profileId);
+    if (!profile) {
+      return { ok: false, freedBytes: 0, error: 'Perfil não encontrado.' };
+    }
+
+    const profileDir = this.db.getProfileDataDir(profileId);
+    const roots = [profileDir, path.join(profileDir, 'Default')];
+    let freedBytes = 0;
+
+    for (const root of roots) {
+      for (const sub of CACHE_SUBDIRS) {
+        const target = path.join(root, sub);
+        if (fs.existsSync(target)) {
+          freedBytes += getDirectorySize(target);
+          try {
+            fs.rmSync(target, { recursive: true, force: true });
+          } catch {
+            // ignore locked files
+          }
+        }
+      }
+    }
+
+    this.db.logActivity(
+      'cache_cleared',
+      profile.name,
+      `${(freedBytes / (1024 * 1024)).toFixed(1)} MB liberados`
+    );
+    return { ok: true, freedBytes };
+  }
+
+  public launchProfile(profileId: string): { ok: boolean; pid?: number; error?: string } {
+    if (this.running.has(profileId)) {
+      return { ok: true, pid: this.running.get(profileId)!.child.pid };
+    }
+
+    const profile = this.db.getProfile(profileId);
+    if (!profile) {
+      return { ok: false, error: 'Perfil não encontrado.' };
+    }
+
+    const settings = this.db.getState().settings;
+    const chromePath = settings.chromeExecutablePath;
+    if (!chromePath || !fs.existsSync(chromePath)) {
+      return {
+        ok: false,
+        error: `Executável do Chrome não encontrado em "${chromePath}". Ajuste o caminho em Configurações.`,
+      };
+    }
+
+    const profileDir = this.db.getProfileDataDir(profileId);
+    fs.mkdirSync(profileDir, { recursive: true });
+
+    const args: string[] = [
+      `--user-data-dir=${profileDir}`,
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-background-mode',
+      `--lang=${profile.language || settings.defaultLanguage || 'pt-BR'}`,
+    ];
+
+    if (profile.webrtcProtection) {
+      args.push('--force-webrtc-ip-handling-policy=disable_non_proxied_udp');
+    }
+
+    if (profile.windowSize && /^\d+,\d+$/.test(profile.windowSize.trim())) {
+      args.push(`--window-size=${profile.windowSize.trim()}`);
+    }
+
+    if (profile.userAgent && profile.userAgent.trim().length > 0) {
+      args.push(`--user-agent=${profile.userAgent.trim()}`);
+    }
+
+    // Collect extensions: project extensions + optional proxy auth extension
+    const extensionDirs: string[] = [];
+    const project = this.db.getProject(profile.projectId);
+    if (project?.extensionPaths) {
+      for (const ext of project.extensionPaths) {
+        if (ext && fs.existsSync(ext)) {
+          extensionDirs.push(ext);
+        }
+      }
+    }
+
+    const proxy = this.resolveEffectiveProxy(profile);
+    if (proxy && proxy.type !== 'none' && proxy.host && proxy.port) {
+      args.push(`--proxy-server=${proxy.type}://${proxy.host}:${proxy.port}`);
+      const extDir = this.ensureProxyAuthExtension(profileDir, proxy);
+      if (extDir) {
+        extensionDirs.push(extDir);
+      }
+    }
+
+    if (extensionDirs.length > 0) {
+      args.push(`--load-extension=${extensionDirs.join(',')}`);
+    }
+
+    const urls = (profile.startupUrls || []).map((u) => u.trim()).filter(Boolean);
+    if (urls.length > 0) {
+      args.push(...urls);
+    } else {
+      args.push('https://www.google.com');
+    }
+
+    const env: NodeJS.ProcessEnv = { ...process.env };
+    if (profile.timezone && profile.timezone.trim()) {
+      env.TZ = profile.timezone.trim();
+    }
+
+    try {
+      const child = spawn(chromePath, args, {
+        env,
+        detached: false,
+        stdio: 'ignore',
+      });
+
+      const startedAt = new Date().toISOString();
+      this.running.set(profileId, { profileId, child, startedAt });
+      this.db.updateProfile(profileId, { lastLaunchedAt: startedAt });
+      this.db.logActivity('launch', profile.name, proxy ? `Via ${proxy.type.toUpperCase()}://${proxy.host}:${proxy.port}` : 'Conexão direta');
+      this.onChange(this.getRunningList());
+
+      child.on('exit', () => {
+        const wasRunning = this.running.delete(profileId);
+        this.onChange(this.getRunningList());
+        if (wasRunning) {
+          this.db.logActivity('stop', profile.name);
+          if (this.onProfileClosed) {
+            this.onProfileClosed(profileId);
+          }
+        }
+      });
+
+      child.on('error', () => {
+        this.running.delete(profileId);
+        this.onChange(this.getRunningList());
+      });
+
+      return { ok: true, pid: child.pid };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Falha ao iniciar o Google Chrome.',
+      };
+    }
+  }
+
+  public stopProfile(profileId: string): { ok: boolean; error?: string } {
+    const entry = this.running.get(profileId);
+    if (!entry) {
+      return { ok: true };
+    }
+    try {
+      if (process.platform === 'win32' && entry.child.pid) {
+        spawn('taskkill', ['/PID', String(entry.child.pid), '/T', '/F'], { stdio: 'ignore' });
+      } else {
+        entry.child.kill('SIGTERM');
+      }
+      this.running.delete(profileId);
+      const profile = this.db.getProfile(profileId);
+      if (profile) this.db.logActivity('stop', profile.name, 'Encerrado pelo painel');
+      this.onChange(this.getRunningList());
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Não foi possível encerrar o navegador.',
+      };
+    }
+  }
+
+  public stopAll(): void {
+    for (const [id] of this.running) {
+      this.stopProfile(id);
+    }
+  }
+
+  private queryGeoViaHttpProxy(
+    proxy: ProxyConfig,
+    portNum: number
+  ): Promise<Partial<ProxyTestResult>> {
+    return new Promise((resolve) => {
+      const headers: Record<string, string> = {
+        Host: 'ip-api.com',
+        'User-Agent': 'OrbitProfiles/2.0',
+      };
+      if (proxy.username) {
+        const token = Buffer.from(`${proxy.username}:${proxy.password || ''}`).toString('base64');
+        headers['Proxy-Authorization'] = `Basic ${token}`;
+      }
+
+      const req = http.request(
+        {
+          host: proxy.host.trim(),
+          port: portNum,
+          method: 'GET',
+          path: 'http://ip-api.com/json/?fields=status,country,countryCode,city,timezone,query',
+          headers,
+          timeout: 4500,
+        },
+        (res) => {
+          let body = '';
+          res.on('data', (chunk) => {
+            body += chunk.toString();
+          });
+          res.on('end', () => {
+            try {
+              const data = JSON.parse(body);
+              if (data.status === 'success') {
+                resolve({
+                  ip: data.query,
+                  country: data.country,
+                  countryCode: data.countryCode,
+                  city: data.city,
+                  timezone: data.timezone,
+                });
+                return;
+              }
+            } catch {
+              // ignore parse error
+            }
+            resolve({});
+          });
+        }
+      );
+
+      req.on('timeout', () => {
+        req.destroy();
+        resolve({});
+      });
+      req.on('error', () => {
+        resolve({});
+      });
+      req.end();
+    });
+  }
+
+  public async testProxy(proxy: ProxyConfig): Promise<ProxyTestResult> {
+    if (!proxy.host || !proxy.port) {
+      return { ok: false, error: 'Informe o host e a porta do proxy.' };
+    }
+    const portNum = Number(proxy.port);
+    if (Number.isNaN(portNum) || portNum <= 0 || portNum > 65535) {
+      return { ok: false, error: 'Porta inválida.' };
+    }
+
+    const tcpResult = await new Promise<ProxyTestResult>((resolve) => {
+      const start = Date.now();
+      const socket = net.createConnection({
+        host: proxy.host.trim(),
+        port: portNum,
+        timeout: 4500,
+      });
+
+      socket.on('connect', () => {
+        const latencyMs = Date.now() - start;
+        socket.destroy();
+        resolve({ ok: true, latencyMs });
+      });
+
+      socket.on('timeout', () => {
+        socket.destroy();
+        resolve({ ok: false, error: 'Tempo limite excedido (timeout 4.5s).' });
+      });
+
+      socket.on('error', (err) => {
+        socket.destroy();
+        resolve({ ok: false, error: err.message });
+      });
+    });
+
+    if (!tcpResult.ok) return tcpResult;
+
+    if (proxy.type === 'http' || proxy.type === 'https') {
+      const geo = await this.queryGeoViaHttpProxy(proxy, portNum);
+      return { ...tcpResult, ...geo };
+    }
+
+    return tcpResult;
+  }
+}
