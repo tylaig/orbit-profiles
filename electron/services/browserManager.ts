@@ -9,6 +9,7 @@ import {
   BrowserDownloadProgress,
   BrowserProfile,
   ChromeVersionInfo,
+  ProfileFingerprint,
   ProxyConfig,
   ProxyTestResult,
   RunningProfileInfo,
@@ -116,6 +117,105 @@ chrome.webRequest.onAuthRequired.addListener(
     return extDir;
   }
 
+  private ensureFingerprintExtension(profileDir: string, fp?: ProfileFingerprint): string | null {
+    if (!fp || !fp.enabled) return null;
+    const extDir = path.join(profileDir, '.orbit-fingerprint');
+    fs.mkdirSync(extDir, { recursive: true });
+
+    const manifest = {
+      version: '1.0.0',
+      manifest_version: 3,
+      name: 'Orbit Identity Guard',
+      content_scripts: [
+        {
+          matches: ['<all_urls>'],
+          js: ['inject.js'],
+          run_at: 'document_start',
+          all_frames: true,
+          world: 'MAIN',
+        },
+      ],
+    };
+
+    const injectJs = `
+(function () {
+  const cfg = ${JSON.stringify(fp)};
+  const define = (obj, prop, value) => {
+    try {
+      Object.defineProperty(obj, prop, { get: () => value, configurable: true });
+    } catch {}
+  };
+
+  // Navigator & Screen
+  if (cfg.platform) define(Navigator.prototype, 'platform', cfg.platform);
+  if (cfg.hardwareConcurrency) define(Navigator.prototype, 'hardwareConcurrency', Number(cfg.hardwareConcurrency));
+  if (cfg.deviceMemory) define(Navigator.prototype, 'deviceMemory', Number(cfg.deviceMemory));
+  if (cfg.doNotTrack && cfg.doNotTrack !== 'unset') define(Navigator.prototype, 'doNotTrack', cfg.doNotTrack);
+
+  if (cfg.screenWidth && cfg.screenHeight) {
+    define(Screen.prototype, 'width', Number(cfg.screenWidth));
+    define(Screen.prototype, 'height', Number(cfg.screenHeight));
+    define(Screen.prototype, 'availWidth', Number(cfg.screenWidth));
+    define(Screen.prototype, 'availHeight', Number(cfg.screenHeight) - 40);
+  }
+  if (cfg.devicePixelRatio) {
+    define(window, 'devicePixelRatio', Number(cfg.devicePixelRatio));
+  }
+
+  // WebGL Vendor & Renderer
+  const patchWebGL = (Proto) => {
+    if (!Proto || !Proto.prototype) return;
+    const orig = Proto.prototype.getParameter;
+    Proto.prototype.getParameter = function (param) {
+      if (param === 37445 && cfg.webglVendor) return cfg.webglVendor;
+      if (param === 37446 && cfg.webglRenderer) return cfg.webglRenderer;
+      return orig.apply(this, arguments);
+    };
+  };
+  patchWebGL(window.WebGLRenderingContext);
+  patchWebGL(window.WebGL2RenderingContext);
+
+  // Deterministic seeded PRNG for consistent per-profile noise
+  const seedOffset = ((Number(cfg.seed) || 12345) % 7) - 3;
+
+  // Canvas Fingerprint Noise (deterministic)
+  if (cfg.canvasNoise === 'noise') {
+    const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
+    HTMLCanvasElement.prototype.toDataURL = function () {
+      try {
+        const ctx = this.getContext('2d');
+        if (ctx && this.width > 0 && this.height > 0 && this.width <= 1024 && this.height <= 1024) {
+          const img = ctx.getImageData(0, 0, Math.min(4, this.width), Math.min(4, this.height));
+          if (img && img.data && img.data.length >= 4) {
+            img.data[0] = Math.max(0, Math.min(255, img.data[0] + (seedOffset === 0 ? 1 : seedOffset)));
+            ctx.putImageData(img, 0, 0);
+          }
+        }
+      } catch {}
+      return origToDataURL.apply(this, arguments);
+    };
+  }
+
+  // AudioContext Fingerprint Noise (deterministic)
+  if (cfg.audioNoise === 'noise' && window.AudioBuffer && AudioBuffer.prototype.getChannelData) {
+    const origGetChannelData = AudioBuffer.prototype.getChannelData;
+    const delta = ((Number(cfg.seed) || 12345) % 100) * 1e-7;
+    AudioBuffer.prototype.getChannelData = function () {
+      const data = origGetChannelData.apply(this, arguments);
+      if (data && data.length > 0) {
+        data[0] = data[0] + delta;
+      }
+      return data;
+    };
+  }
+})();
+`;
+
+    fs.writeFileSync(path.join(extDir, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf-8');
+    fs.writeFileSync(path.join(extDir, 'inject.js'), injectJs, 'utf-8');
+    return extDir;
+  }
+
   public clearProfileCache(profileId: string): { ok: boolean; freedBytes: number; error?: string } {
     if (this.running.has(profileId)) {
       return {
@@ -166,11 +266,13 @@ chrome.webRequest.onAuthRequired.addListener(
     }
 
     const settings = this.db.getState().settings;
-    const chromePath = settings.chromeExecutablePath;
+    const chromePath =
+      (profile.browserExecutablePath && profile.browserExecutablePath.trim()) ||
+      settings.chromeExecutablePath;
     if (!chromePath || !fs.existsSync(chromePath)) {
       return {
         ok: false,
-        error: `Executável do Chrome não encontrado em "${chromePath}". Ajuste o caminho em Configurações.`,
+        error: `Executável do navegador não encontrado em "${chromePath}". Ajuste o motor nas Configurações ou no perfil.`,
       };
     }
 
@@ -197,8 +299,12 @@ chrome.webRequest.onAuthRequired.addListener(
       args.push(`--user-agent=${profile.userAgent.trim()}`);
     }
 
-    // Collect extensions: project extensions + optional proxy auth extension
+    // Collect extensions: project extensions + optional fingerprint guard + optional proxy auth extension
     const extensionDirs: string[] = [];
+    const fpExtDir = this.ensureFingerprintExtension(profileDir, profile.fingerprint);
+    if (fpExtDir) {
+      extensionDirs.push(fpExtDir);
+    }
     const project = this.db.getProject(profile.projectId);
     if (project?.extensionPaths) {
       for (const ext of project.extensionPaths) {

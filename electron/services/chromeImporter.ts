@@ -301,6 +301,12 @@ export class ChromeImporter {
       const tags = ['Chrome', source.accountTypeLabel];
       if (!opts.mediaAndCaches) tags.push('Leve');
 
+      const detectedBrowsers = this.db.getState().settings.detectedBrowsers || [];
+      const matchingBrowser = detectedBrowsers.find((b) =>
+        b.name.toLowerCase().includes(source.browserName.toLowerCase().split(' ')[0]) &&
+        !b.name.toLowerCase().includes('embutido')
+      );
+
       const created = this.db.createProfile({
         projectId: targetProjectId,
         name: source.displayName || source.profileDirName,
@@ -315,6 +321,7 @@ export class ChromeImporter {
         language: this.db.getState().settings.defaultLanguage || 'pt-BR',
         timezone: this.db.getState().settings.defaultTimezone || 'America/Sao_Paulo',
         windowSize: '1440,900',
+        browserExecutablePath: matchingBrowser?.path || '',
         webrtcProtection: true,
         credentials: [],
       });

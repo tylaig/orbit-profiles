@@ -46,6 +46,23 @@ export interface Project {
   updatedAt: string;
 }
 
+export interface ProfileFingerprint {
+  enabled: boolean;
+  seed: number;
+  os: 'Windows' | 'macOS' | 'Linux';
+  platform: string;
+  hardwareConcurrency: number;
+  deviceMemory: number;
+  screenWidth: number;
+  screenHeight: number;
+  devicePixelRatio: number;
+  webglVendor: string;
+  webglRenderer: string;
+  canvasNoise: 'off' | 'noise';
+  audioNoise: 'off' | 'noise';
+  doNotTrack: 'unset' | '1' | '0';
+}
+
 export interface BrowserProfile {
   id: string;
   projectId: string;
@@ -62,6 +79,8 @@ export interface BrowserProfile {
   language: string;
   timezone: string;
   windowSize: string;
+  browserExecutablePath?: string;
+  fingerprint?: ProfileFingerprint;
   webrtcProtection?: boolean;
   credentials?: ProfileCredential[];
   activeLockEmail?: string | null;

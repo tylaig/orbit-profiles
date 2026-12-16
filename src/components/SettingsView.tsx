@@ -402,9 +402,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         {/* Detected Browsers Chips */}
         <div>
-          <label className="block text-[12px] font-medium mb-2 opacity-75">
-            Navegadores detectados neste computador ({settings.detectedBrowsers.length})
+          <label className="block text-[12px] font-medium mb-1 opacity-75">
+            Motor Padrão Global — Navegadores detectados neste computador ({settings.detectedBrowsers.length})
           </label>
+          <p className="text-[11.5px] opacity-65 mb-2">
+            Vale para todos os perfis sem motor personalizado. Perfis importados do Google Chrome mantêm automaticamente o <strong>Google Chrome oficial</strong> para preservar cookies e identidade (você pode ajustar por perfil na aba Identidade).
+          </p>
           {settings.detectedBrowsers.length === 0 ? (
             <p className="text-[12.5px] opacity-65">
               Nenhum navegador Chromium detectado automaticamente. Clique em <strong>Baixar Motor Embutido</strong> acima ou selecione o executável manualmente abaixo.

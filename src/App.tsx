@@ -617,6 +617,7 @@ export const App: React.FC = () => {
         defaultProjectId={activeProjectId || db.projects[0]?.id || ''}
         projects={db.projects}
         proxies={db.proxies}
+        detectedBrowsers={db.settings.detectedBrowsers || []}
         onClose={() => setProfileModalOpen(false)}
         onSave={handleSaveProfile}
       />

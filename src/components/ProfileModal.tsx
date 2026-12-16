@@ -11,10 +11,14 @@ import {
   Plus,
   Trash2,
   Shield,
+  Shuffle,
+  AlertTriangle,
+  Chrome,
 } from 'lucide-react';
 import {
   BrowserProfile,
   ProfileCredential,
+  ProfileFingerprint,
   Project,
   ProxyConfig,
   ProxyTestResult,
@@ -28,6 +32,12 @@ import {
   USER_AGENT_PRESETS,
   getInitials,
 } from '../lib/format';
+import {
+  DEFAULT_FINGERPRINT,
+  GPU_PRESETS,
+  SCREEN_PRESETS,
+  generateRandomIdentity,
+} from '../lib/fingerprint';
 import { getOrbitAPI } from '../lib/api';
 
 interface ProfileModalProps {
@@ -37,6 +47,7 @@ interface ProfileModalProps {
   defaultProjectId: string;
   projects: Project[];
   proxies: SavedProxy[];
+  detectedBrowsers: Array<{ name: string; path: string }>;
   onClose: () => void;
   onSave: (
     data: Omit<BrowserProfile, 'id' | 'createdAt' | 'updatedAt'>,
@@ -53,6 +64,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   defaultProjectId,
   projects,
   proxies,
+  detectedBrowsers,
   onClose,
   onSave,
 }) => {
@@ -82,6 +94,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const [timezone, setTimezone] = useState('America/Sao_Paulo');
   const [windowSize, setWindowSize] = useState('1440,900');
   const [webrtcProtection, setWebrtcProtection] = useState(true);
+  const [browserExecutablePath, setBrowserExecutablePath] = useState('');
+  const [initialBrowserPath, setInitialBrowserPath] = useState('');
+  const [fingerprint, setFingerprint] = useState<ProfileFingerprint>(DEFAULT_FINGERPRINT);
+  const [randomizeProxyPool, setRandomizeProxyPool] = useState(true);
+  const [randomIdentityMsg, setRandomIdentityMsg] = useState<string | null>(null);
 
   const [credentials, setCredentials] = useState<ProfileCredential[]>([]);
   const [newCred, setNewCred] = useState({ service: '', username: '', password: '', totpSecret: '' });
@@ -115,6 +132,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       setTimezone(editing.timezone || 'America/Sao_Paulo');
       setWindowSize(editing.windowSize || '1440,900');
       setWebrtcProtection(Boolean(editing.webrtcProtection));
+      setBrowserExecutablePath(editing.browserExecutablePath || '');
+      setInitialBrowserPath(editing.browserExecutablePath || '');
+      setFingerprint(editing.fingerprint || DEFAULT_FINGERPRINT);
+      setRandomIdentityMsg(null);
       setCredentials(editing.credentials || []);
     } else {
       setName('');
@@ -132,6 +153,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       setTimezone('America/Sao_Paulo');
       setWindowSize('1440,900');
       setWebrtcProtection(true);
+      setBrowserExecutablePath('');
+      setInitialBrowserPath('');
+      setFingerprint(DEFAULT_FINGERPRINT);
+      setRandomIdentityMsg(null);
       setCredentials([]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -180,6 +205,31 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     setNewCred({ service: '', username: '', password: '', totpSecret: '' });
   };
 
+  const handleGenerateRandomIdentity = () => {
+    const generated = generateRandomIdentity();
+    setFingerprint(generated.fingerprint);
+    setUserAgent(generated.userAgent);
+    setWindowSize(generated.windowSize);
+    setWebrtcProtection(true);
+
+    let proxyNote = '';
+    if (randomizeProxyPool && proxies.length > 0) {
+      const candidates = proxies.filter((p) => p.id !== savedProxyId);
+      const pool = candidates.length > 0 ? candidates : proxies;
+      const picked = pool[Math.floor(Math.random() * pool.length)];
+      setProxyMode('saved');
+      setSavedProxyId(picked.id);
+      if (picked.timezone) {
+        setTimezone(picked.timezone);
+      }
+      proxyNote = ` + Proxy sorteado: ${picked.name} (${picked.host}:${picked.port})`;
+    }
+
+    setRandomIdentityMsg(
+      `Nova identidade gerada: ${generated.fingerprint.os} • ${generated.fingerprint.hardwareConcurrency} cores • ${generated.fingerprint.deviceMemory}GB RAM • ${generated.fingerprint.screenWidth}×${generated.fingerprint.screenHeight}${proxyNote}`
+    );
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !projectId) return;
@@ -210,6 +260,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           language,
           timezone,
           windowSize: windowSize.trim() || '1440,900',
+          browserExecutablePath: browserExecutablePath.trim() || undefined,
+          fingerprint,
           webrtcProtection,
           credentials,
         },
@@ -599,9 +651,305 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
           {tab === 'identity' && (
             <div className="space-y-4">
+              {/* Random Identity Generator Banner */}
+              <div
+                className={`rounded-2xl border p-4 space-y-3 ${
+                  dark ? 'bg-[#004A77]/25 border-[#004A77]' : 'bg-[#EEF3FC] border-[#C2D7FC]'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="text-[13.5px] font-semibold flex items-center gap-1.5">
+                      <Shuffle className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                      <span>Gerador de Identidade & Fingerprint</span>
+                    </div>
+                    <p className="text-[12px] opacity-75">
+                      Gera uma identidade coerente (SO, User-Agent, GPU/WebGL, CPU, RAM, Tela e ruído Canvas/Audio).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleGenerateRandomIdentity}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-[12.5px] font-semibold bg-[#0B57D0] text-white hover:bg-[#0842A0] cursor-pointer shadow-xs"
+                  >
+                    <Shuffle className="w-3.5 h-3.5" />
+                    <span>Gerar Nova Identidade</span>
+                  </button>
+                </div>
+
+                <label className="inline-flex items-center gap-2 text-[12.5px] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={randomizeProxyPool}
+                    onChange={(e) => setRandomizeProxyPool(e.target.checked)}
+                    className="w-4 h-4 accent-[#0B57D0]"
+                  />
+                  <span>
+                    Sortear também um novo IP do Pool de Proxies{' '}
+                    <span className="opacity-65">({proxies.length} disponível(is))</span>
+                  </span>
+                </label>
+
+                {randomIdentityMsg && (
+                  <div className="text-[12px] font-medium text-[#137333] dark:text-[#81C995] flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>{randomIdentityMsg}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Per-Profile Browser Engine Override with Keyring Warning */}
+              <div
+                className={`rounded-2xl border p-3.5 space-y-2.5 ${
+                  dark ? 'bg-[#282A2C]/50 border-[#3C4043]' : 'bg-[#F8FAFD] border-[#E1E5EB]'
+                }`}
+              >
+                <label className="flex items-center gap-1.5 text-[12.5px] font-semibold">
+                  <Chrome className="w-4 h-4 text-[#0B57D0]" />
+                  <span>Motor do Navegador deste Perfil</span>
+                </label>
+                <select
+                  value={browserExecutablePath}
+                  onChange={(e) => setBrowserExecutablePath(e.target.value)}
+                  className={inputClass}
+                >
+                  <option value="">Usar Padrão Global (definido em Configurações)</option>
+                  {detectedBrowsers.map((b) => (
+                    <option key={b.path} value={b.path}>
+                      {b.name} — {b.path}
+                    </option>
+                  ))}
+                </select>
+                {editing && browserExecutablePath !== initialBrowserPath && (
+                  <div className="flex items-start gap-2 text-[12px] p-2.5 rounded-xl bg-amber-500/15 text-amber-800 dark:text-amber-200 border border-amber-500/30">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#F29900]" />
+                    <span>
+                      <strong>Atenção:</strong> Trocar o motor entre Google Chrome oficial e Motor Embutido/Chromium altera o chaveiro de cookies do sistema e pode fazer o Google pedir confirmação de identidade uma vez. Para contas Google importadas, o <strong>Google Chrome oficial</strong> é o mais recomendado.
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Fingerprint Enable Toggle */}
+              <label className="flex items-center justify-between p-3.5 rounded-2xl border border-current/15 cursor-pointer">
+                <div>
+                  <div className="text-[13px] font-semibold">
+                    Ativar Proteção de Fingerprint Personalizado (Seed #{fingerprint.seed})
+                  </div>
+                  <div className="text-[11.5px] opacity-65">
+                    Injeta SO, Hardware, WebGL, Tela e ruído determinístico de Canvas/Audio diretamente no Chrome.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={fingerprint.enabled}
+                  onChange={(e) => setFingerprint({ ...fingerprint, enabled: e.target.checked })}
+                  className="w-4 h-4 accent-[#0B57D0]"
+                />
+              </label>
+
+              {/* Hardware & OS Controls */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-[12px] font-medium mb-1 opacity-80">Sistema (SO)</label>
+                  <select
+                    value={fingerprint.os}
+                    onChange={(e) => {
+                      const nextOs = e.target.value as ProfileFingerprint['os'];
+                      const plat =
+                        nextOs === 'Windows' ? 'Win32' : nextOs === 'macOS' ? 'MacIntel' : 'Linux x86_64';
+                      const gpu = GPU_PRESETS.find((g) => g.os === nextOs) || GPU_PRESETS[0];
+                      setFingerprint({
+                        ...fingerprint,
+                        enabled: true,
+                        os: nextOs,
+                        platform: plat,
+                        webglVendor: gpu.vendor,
+                        webglRenderer: gpu.renderer,
+                      });
+                    }}
+                    className={inputClass}
+                  >
+                    <option value="Windows">Windows</option>
+                    <option value="macOS">macOS</option>
+                    <option value="Linux">Linux</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[12px] font-medium mb-1 opacity-80">CPU Cores</label>
+                  <select
+                    value={fingerprint.hardwareConcurrency}
+                    onChange={(e) =>
+                      setFingerprint({
+                        ...fingerprint,
+                        enabled: true,
+                        hardwareConcurrency: Number(e.target.value),
+                      })
+                    }
+                    className={inputClass}
+                  >
+                    {[2, 4, 6, 8, 12, 16].map((c) => (
+                      <option key={c} value={c}>
+                        {c} núcleos
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[12px] font-medium mb-1 opacity-80">Memória RAM</label>
+                  <select
+                    value={fingerprint.deviceMemory}
+                    onChange={(e) =>
+                      setFingerprint({
+                        ...fingerprint,
+                        enabled: true,
+                        deviceMemory: Number(e.target.value),
+                      })
+                    }
+                    className={inputClass}
+                  >
+                    {[4, 8, 16, 32].map((r) => (
+                      <option key={r} value={r}>
+                        {r} GB
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[12px] font-medium mb-1 opacity-80">Resolução</label>
+                  <select
+                    value={`${fingerprint.screenWidth}x${fingerprint.screenHeight}`}
+                    onChange={(e) => {
+                      const found = SCREEN_PRESETS.find(
+                        (s) => `${s.width}x${s.height}` === e.target.value
+                      );
+                      if (found) {
+                        setFingerprint({
+                          ...fingerprint,
+                          enabled: true,
+                          screenWidth: found.width,
+                          screenHeight: found.height,
+                          devicePixelRatio: found.dpr,
+                        });
+                        setWindowSize(`${Math.min(found.width, 1440)},${Math.min(found.height, 900)}`);
+                      }
+                    }}
+                    className={inputClass}
+                  >
+                    {SCREEN_PRESETS.map((s) => (
+                      <option key={s.label} value={`${s.width}x${s.height}`}>
+                        {s.width}×{s.height}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* WebGL GPU Preset & Renderer */}
+              <div>
+                <label className="block text-[12px] font-medium mb-1 opacity-80">
+                  Placa de Vídeo (WebGL Renderer)
+                </label>
+                <select
+                  value={fingerprint.webglRenderer}
+                  onChange={(e) => {
+                    const found = GPU_PRESETS.find((g) => g.renderer === e.target.value);
+                    if (found) {
+                      setFingerprint({
+                        ...fingerprint,
+                        enabled: true,
+                        webglVendor: found.vendor,
+                        webglRenderer: found.renderer,
+                      });
+                    }
+                  }}
+                  className={inputClass}
+                >
+                  {GPU_PRESETS.map((g) => (
+                    <option key={g.renderer} value={g.renderer}>
+                      [{g.os}] {g.renderer}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Noise & Privacy Toggles */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-[12px] font-medium mb-1 opacity-80">Canvas</label>
+                  <select
+                    value={fingerprint.canvasNoise}
+                    onChange={(e) =>
+                      setFingerprint({
+                        ...fingerprint,
+                        enabled: true,
+                        canvasNoise: e.target.value as 'off' | 'noise',
+                      })
+                    }
+                    className={inputClass}
+                  >
+                    <option value="noise">Ruído (Protegido)</option>
+                    <option value="off">Real (Desativado)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[12px] font-medium mb-1 opacity-80">AudioContext</label>
+                  <select
+                    value={fingerprint.audioNoise}
+                    onChange={(e) =>
+                      setFingerprint({
+                        ...fingerprint,
+                        enabled: true,
+                        audioNoise: e.target.value as 'off' | 'noise',
+                      })
+                    }
+                    className={inputClass}
+                  >
+                    <option value="noise">Ruído (Protegido)</option>
+                    <option value="off">Real (Desativado)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[12px] font-medium mb-1 opacity-80">Do Not Track</label>
+                  <select
+                    value={fingerprint.doNotTrack}
+                    onChange={(e) =>
+                      setFingerprint({
+                        ...fingerprint,
+                        enabled: true,
+                        doNotTrack: e.target.value as 'unset' | '1' | '0',
+                      })
+                    }
+                    className={inputClass}
+                  >
+                    <option value="unset">Padrão</option>
+                    <option value="1">Ativado (1)</option>
+                    <option value="0">Desativado (0)</option>
+                  </select>
+                </div>
+
+                <label className="flex items-center gap-2 pt-5 cursor-pointer text-[12.5px] font-medium">
+                  <input
+                    type="checkbox"
+                    checked={webrtcProtection}
+                    onChange={(e) => setWebrtcProtection(e.target.checked)}
+                    className="w-4 h-4 accent-[#0B57D0]"
+                  />
+                  <span className="inline-flex items-center gap-1">
+                    <Shield className="w-3.5 h-3.5 text-[#1E8E3E]" /> WebRTC Guard
+                  </span>
+                </label>
+              </div>
+
+              {/* Language, Timezone & User-Agent */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[12.5px] font-medium mb-1.5 opacity-80">
+                  <label className="block text-[12px] font-medium mb-1 opacity-80">
                     Idioma do Navegador
                   </label>
                   <select
@@ -618,7 +966,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-[12.5px] font-medium mb-1.5 opacity-80">
+                  <label className="block text-[12px] font-medium mb-1 opacity-80">
                     Fuso Horário (TZ isolado)
                   </label>
                   <input
@@ -635,78 +983,42 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 </div>
               </div>
 
-              <div>
-                <label className="block text-[12.5px] font-medium mb-1.5 opacity-80">
-                  Preset de User-Agent
-                </label>
-                <select
-                  value={
-                    USER_AGENT_PRESETS.some((p) => p.value === userAgent) ? userAgent : '__custom__'
-                  }
-                  onChange={(e) => {
-                    if (e.target.value !== '__custom__') setUserAgent(e.target.value);
-                  }}
-                  className={inputClass}
-                >
-                  {USER_AGENT_PRESETS.map((p) => (
-                    <option key={p.label} value={p.value}>
-                      {p.label}
-                    </option>
-                  ))}
-                  {!USER_AGENT_PRESETS.some((p) => p.value === userAgent) && (
-                    <option value="__custom__">Personalizado</option>
-                  )}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[12.5px] font-medium mb-1.5 opacity-80">
-                  User-Agent Customizado (vazio = padrão real do Chrome)
-                </label>
-                <input
-                  type="text"
-                  value={userAgent}
-                  onChange={(e) => setUserAgent(e.target.value)}
-                  placeholder="Mozilla/5.0 (X11; Linux x86_64)..."
-                  className={`${inputClass} font-mono text-[12px]`}
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
-                <div>
-                  <label className="block text-[12.5px] font-medium mb-1.5 opacity-80">
-                    Tamanho inicial da janela
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                <div className="sm:col-span-5">
+                  <label className="block text-[12px] font-medium mb-1 opacity-80">
+                    Preset de User-Agent
+                  </label>
+                  <select
+                    value={
+                      USER_AGENT_PRESETS.some((p) => p.value === userAgent) ? userAgent : '__custom__'
+                    }
+                    onChange={(e) => {
+                      if (e.target.value !== '__custom__') setUserAgent(e.target.value);
+                    }}
+                    className={inputClass}
+                  >
+                    {USER_AGENT_PRESETS.map((p) => (
+                      <option key={p.label} value={p.value}>
+                        {p.label}
+                      </option>
+                    ))}
+                    {!USER_AGENT_PRESETS.some((p) => p.value === userAgent) && (
+                      <option value="__custom__">Personalizado</option>
+                    )}
+                  </select>
+                </div>
+                <div className="sm:col-span-7">
+                  <label className="block text-[12px] font-medium mb-1 opacity-80">
+                    User-Agent Customizado
                   </label>
                   <input
                     type="text"
-                    value={windowSize}
-                    onChange={(e) => setWindowSize(e.target.value)}
-                    placeholder="1440,900"
-                    className={`${inputClass} font-mono`}
+                    value={userAgent}
+                    onChange={(e) => setUserAgent(e.target.value)}
+                    placeholder="Vazio = padrão real do navegador"
+                    className={`${inputClass} font-mono text-[12px]`}
                   />
                 </div>
-
-                <label
-                  className={`flex items-start gap-3 p-3.5 rounded-2xl border cursor-pointer mt-4 sm:mt-0 ${
-                    dark ? 'bg-[#282A2C]/60 border-[#3C4043]' : 'bg-[#F8FAFD] border-[#E1E5EB]'
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={webrtcProtection}
-                    onChange={(e) => setWebrtcProtection(e.target.checked)}
-                    className="mt-1 w-4 h-4 accent-[#0B57D0]"
-                  />
-                  <div>
-                    <div className="text-[13px] font-semibold flex items-center gap-1.5">
-                      <Shield className="w-3.5 h-3.5 text-[#1E8E3E]" />
-                      Proteção contra vazamento WebRTC
-                    </div>
-                    <div className="text-[11.5px] opacity-65">
-                      Impede vazamento do IP real em chamadas UDP fora do proxy.
-                    </div>
-                  </div>
-                </label>
               </div>
             </div>
           )}
