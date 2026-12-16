@@ -178,6 +178,13 @@ export interface ProxyTestResult {
   error?: string;
 }
 
+export type ChromeAccountType =
+  | 'google_ai_ultra'
+  | 'google_ai_pro'
+  | 'workspace'
+  | 'personal'
+  | 'local';
+
 export interface DetectedChromeProfile {
   id: string;
   browserName: string;
@@ -187,6 +194,18 @@ export interface DetectedChromeProfile {
   displayName: string;
   email: string;
   diskSizeBytes: number;
+  accountType: ChromeAccountType;
+  accountTypeLabel: string;
+  hostedDomain?: string;
+  aiSubscriptionTier?: number;
+}
+
+export interface ChromeImportOptions {
+  sessionsAndLogins: boolean;
+  bookmarks: boolean;
+  extensions: boolean;
+  historyAndTabs: boolean;
+  mediaAndCaches: boolean;
 }
 
 export interface WorkspaceMember {
@@ -285,7 +304,11 @@ export interface OrbitAPI {
 
   // Chrome Profile Importer
   scanChromeProfiles: () => Promise<DetectedChromeProfile[]>;
-  importChromeProfiles: (sources: DetectedChromeProfile[], targetProjectId: string) => Promise<{ ok: boolean; importedCount: number; error?: string }>;
+  importChromeProfiles: (
+    sources: DetectedChromeProfile[],
+    targetProjectId: string,
+    options?: ChromeImportOptions
+  ) => Promise<{ ok: boolean; importedCount: number; error?: string }>;
 
   // Cookies & Updates
   exportProfileCookies: (profileId: string) => Promise<{ ok: boolean; message: string }>;

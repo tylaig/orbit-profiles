@@ -108,8 +108,8 @@ const api: OrbitAPI = {
 
   // Chrome Profile Importer
   scanChromeProfiles: () => ipcRenderer.invoke('orbit:scan-chrome-profiles'),
-  importChromeProfiles: (sources, targetProjectId: string) =>
-    ipcRenderer.invoke('orbit:import-chrome-profiles', sources, targetProjectId),
+  importChromeProfiles: (sources, targetProjectId: string, options) =>
+    ipcRenderer.invoke('orbit:import-chrome-profiles', sources, targetProjectId, options),
 
   // Cookies & Updates
   exportProfileCookies: (profileId: string) =>

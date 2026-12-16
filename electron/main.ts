@@ -9,6 +9,7 @@ import { ChromeImporter } from './services/chromeImporter';
 import {
   AppSettings,
   BrowserProfile,
+  ChromeImportOptions,
   CloudSyncConfig,
   DetectedChromeProfile,
   Project,
@@ -352,10 +353,10 @@ function registerIpcHandlers(): void {
   ipcMain.handle('orbit:scan-chrome-profiles', () => chromeImporter.scanSystemChromeProfiles());
   ipcMain.handle(
     'orbit:import-chrome-profiles',
-    async (_e, sources: DetectedChromeProfile[], targetProjectId: string) => {
+    async (_e, sources: DetectedChromeProfile[], targetProjectId: string, options?: ChromeImportOptions) => {
       let importedCount = 0;
       for (const src of sources) {
-        const res = chromeImporter.importChromeProfile(src, targetProjectId);
+        const res = chromeImporter.importChromeProfile(src, targetProjectId, options);
         if (res.ok) importedCount++;
       }
       if (importedCount > 0 && supabaseService.isAuthenticated()) {

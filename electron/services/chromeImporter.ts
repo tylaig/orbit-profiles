@@ -1,10 +1,24 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { BrowserProfile, DetectedChromeProfile } from '../../src/types/orbit';
+import {
+  BrowserProfile,
+  ChromeAccountType,
+  ChromeImportOptions,
+  DetectedChromeProfile,
+} from '../../src/types/orbit';
 import { DatabaseService, getDirectorySize } from './database';
 
-const SKIP_COPY_NAMES = new Set([
+const ALWAYS_SKIP = new Set([
+  'SingletonLock',
+  'SingletonCookie',
+  'SingletonSocket',
+  'LOCK',
+  'Crashpad',
+  'BrowserMetrics',
+]);
+
+const MEDIA_AND_CACHE_ITEMS = new Set([
   'Cache',
   'Code Cache',
   'GPUCache',
@@ -12,14 +26,120 @@ const SKIP_COPY_NAMES = new Set([
   'ShaderCache',
   'GraphiteDawnCache',
   'DawnCache',
-  'Crashpad',
-  'BrowserMetrics',
-  'SingletonLock',
-  'SingletonCookie',
-  'SingletonSocket',
+  'Media Cache',
   'Service Worker',
   'blob_storage',
+  'File System',
+  'WebStorage',
+  'VideoDecodeStats',
 ]);
+
+const BOOKMARK_ITEMS = new Set(['Bookmarks', 'Bookmarks.bak', 'Favicons', 'Favicons-journal']);
+
+const EXTENSION_ITEMS = new Set([
+  'Extensions',
+  'Extension Rules',
+  'Extension Scripts',
+  'Extension State',
+  'Local Extension Settings',
+  'Sync Extension Settings',
+  'Managed Extension Settings',
+  'IndexedDB',
+]);
+
+const HISTORY_ITEMS = new Set([
+  'History',
+  'History-journal',
+  'Top Sites',
+  'Top Sites-journal',
+  'Sessions',
+  'Visited Links',
+  'Shortcuts',
+  'Shortcuts-journal',
+]);
+
+const SESSION_AND_LOGIN_ITEMS = new Set([
+  'Network',
+  'Cookies',
+  'Cookies-journal',
+  'Login Data',
+  'Login Data-journal',
+  'Login Data For Account',
+  'Login Data For Account-journal',
+  'Web Data',
+  'Web Data-journal',
+  'Local Storage',
+  'Session Storage',
+  'IndexedDB',
+  'Preferences',
+  'Secure Preferences',
+  'Sync Data',
+  'Account Web Data',
+]);
+
+export const DEFAULT_CHROME_IMPORT_OPTIONS: ChromeImportOptions = {
+  sessionsAndLogins: true,
+  bookmarks: true,
+  extensions: true,
+  historyAndTabs: true,
+  mediaAndCaches: false,
+};
+
+function detectAccountType(info: {
+  ai_subscription_tier?: number;
+  hosted_domain?: string;
+  is_managed?: number | boolean;
+  enterprise_label?: string;
+  user_name?: string;
+}): { accountType: ChromeAccountType; accountTypeLabel: string; hostedDomain?: string } {
+  const tier = Number(info.ai_subscription_tier || 0);
+  const hd =
+    info.hosted_domain && info.hosted_domain !== 'NO_HOSTED_DOMAIN'
+      ? info.hosted_domain.trim()
+      : undefined;
+  const email = (info.user_name || '').trim();
+  const isManaged = Boolean(info.is_managed) || Boolean(info.enterprise_label);
+
+  if (tier >= 2) {
+    return {
+      accountType: 'google_ai_ultra',
+      accountTypeLabel: hd ? `Google AI Ultra • ${hd}` : 'Google AI Ultra',
+      hostedDomain: hd,
+    };
+  }
+  if (tier === 1) {
+    return {
+      accountType: 'google_ai_pro',
+      accountTypeLabel: hd ? `Google AI Pro • ${hd}` : 'Google AI Pro',
+      hostedDomain: hd,
+    };
+  }
+  if (hd || isManaged) {
+    return {
+      accountType: 'workspace',
+      accountTypeLabel: hd ? `Workspace (${hd})` : 'Google Workspace',
+      hostedDomain: hd,
+    };
+  }
+  if (email) {
+    const domain = email.split('@')[1]?.toLowerCase();
+    if (domain && domain !== 'gmail.com' && domain !== 'googlemail.com') {
+      return {
+        accountType: 'workspace',
+        accountTypeLabel: `Corporativa (${domain})`,
+        hostedDomain: domain,
+      };
+    }
+    return {
+      accountType: 'personal',
+      accountTypeLabel: 'Google Pessoal',
+    };
+  }
+  return {
+    accountType: 'local',
+    accountTypeLabel: 'Perfil Local',
+  };
+}
 
 function getCandidateChromeDataRoots(): Array<{ browser: string; root: string }> {
   const home = os.homedir();
@@ -74,6 +194,10 @@ export class ChromeImporter {
                 user_name?: string;
                 shortcut_name?: string;
                 is_ephemeral?: boolean;
+                ai_subscription_tier?: number;
+                hosted_domain?: string;
+                is_managed?: number | boolean;
+                enterprise_label?: string;
               }
             >;
           };
@@ -85,6 +209,7 @@ export class ChromeImporter {
           const profilePath = path.join(root, dirName);
           if (!fs.existsSync(profilePath)) continue;
 
+          const typeInfo = detectAccountType(info);
           results.push({
             id: `${browser}::${dirName}`,
             browserName: browser,
@@ -94,6 +219,10 @@ export class ChromeImporter {
             displayName: info.name || info.shortcut_name || info.gaia_name || dirName,
             email: info.user_name || '',
             diskSizeBytes: getDirectorySize(profilePath),
+            accountType: typeInfo.accountType,
+            accountTypeLabel: typeInfo.accountTypeLabel,
+            hostedDomain: typeInfo.hostedDomain,
+            aiSubscriptionTier: Number(info.ai_subscription_tier || 0),
           });
         }
       } catch {
@@ -101,28 +230,73 @@ export class ChromeImporter {
       }
     }
 
-    return results;
+    // Sort: AI Ultra/Pro & Workspace first, then alphabetically by display name
+    const rank: Record<ChromeAccountType, number> = {
+      google_ai_ultra: 0,
+      google_ai_pro: 1,
+      workspace: 2,
+      personal: 3,
+      local: 4,
+    };
+    return results.sort(
+      (a, b) => rank[a.accountType] - rank[b.accountType] || a.displayName.localeCompare(b.displayName)
+    );
+  }
+
+  private shouldCopyTopLevelItem(name: string, opts: ChromeImportOptions): boolean {
+    if (ALWAYS_SKIP.has(name)) return false;
+
+    if (MEDIA_AND_CACHE_ITEMS.has(name)) {
+      return opts.mediaAndCaches;
+    }
+    if (BOOKMARK_ITEMS.has(name)) {
+      return opts.bookmarks;
+    }
+    if (HISTORY_ITEMS.has(name)) {
+      return opts.historyAndTabs;
+    }
+    if (EXTENSION_ITEMS.has(name)) {
+      if (name === 'IndexedDB') return opts.sessionsAndLogins || opts.extensions;
+      return opts.extensions;
+    }
+    if (SESSION_AND_LOGIN_ITEMS.has(name)) {
+      return opts.sessionsAndLogins;
+    }
+
+    // Other lightweight Chrome config files (e.g. DIPS, Trust Tokens, Affiliation Database)
+    return opts.sessionsAndLogins || opts.mediaAndCaches;
   }
 
   public importChromeProfile(
     source: DetectedChromeProfile,
-    targetProjectId: string
+    targetProjectId: string,
+    options?: ChromeImportOptions
   ): { ok: boolean; profile?: BrowserProfile; error?: string } {
     try {
       if (!fs.existsSync(source.profilePath)) {
         return { ok: false, error: `Pasta do perfil não encontrada: ${source.profilePath}` };
       }
 
-      const colors = ['#1A73E8', '#1E8E3E', '#D93025', '#F29900', '#9334E6', '#007B83'];
-      const color = colors[Math.floor(Math.random() * colors.length)];
+      const opts: ChromeImportOptions = { ...DEFAULT_CHROME_IMPORT_OPTIONS, ...(options || {}) };
+
+      const colorByType: Record<ChromeAccountType, string> = {
+        google_ai_ultra: '#F29900',
+        google_ai_pro: '#9334E6',
+        workspace: '#1A73E8',
+        personal: '#1E8E3E',
+        local: '#007B83',
+      };
+
+      const tags = ['Chrome', source.accountTypeLabel];
+      if (!opts.mediaAndCaches) tags.push('Leve');
 
       const created = this.db.createProfile({
         projectId: targetProjectId,
         name: source.displayName || source.profileDirName,
         accountEmail: source.email || '',
-        color,
-        tags: ['Importado Chrome', source.browserName],
-        notes: `Importado de ${source.browserName} (${source.profileDirName}).`,
+        color: colorByType[source.accountType] || '#1A73E8',
+        tags,
+        notes: `Importado de ${source.browserName} (${source.profileDirName}) • ${source.accountTypeLabel}.`,
         startupUrls: ['https://www.google.com'],
         proxyMode: 'none',
         proxy: { type: 'none', host: '', port: '' },
@@ -138,28 +312,48 @@ export class ChromeImporter {
       const destDefault = path.join(destRoot, 'Default');
       fs.mkdirSync(destDefault, { recursive: true });
 
-      // Copy Local State so Chrome can preserve profile encryption/settings context on the same OS
-      const srcLocalState = path.join(source.rootDir, 'Local State');
-      if (fs.existsSync(srcLocalState)) {
-        try {
-          fs.copyFileSync(srcLocalState, path.join(destRoot, 'Local State'));
-        } catch {
-          // ignore if locked
+      if (opts.sessionsAndLogins) {
+        const srcLocalState = path.join(source.rootDir, 'Local State');
+        if (fs.existsSync(srcLocalState)) {
+          try {
+            fs.copyFileSync(srcLocalState, path.join(destRoot, 'Local State'));
+          } catch {
+            // ignore if locked
+          }
         }
       }
 
-      // Copy profile folder into Orbit's isolated Default directory (skipping heavy caches/locks)
-      fs.cpSync(source.profilePath, destDefault, {
-        recursive: true,
-        force: true,
-        errorOnExist: false,
-        filter: (src) => !SKIP_COPY_NAMES.has(path.basename(src)),
-      });
+      // Selective copy of top-level entries inside the source Chrome profile folder
+      const entries = fs.readdirSync(source.profilePath, { withFileTypes: true });
+      for (const entry of entries) {
+        if (!this.shouldCopyTopLevelItem(entry.name, opts)) continue;
+        const srcItem = path.join(source.profilePath, entry.name);
+        const dstItem = path.join(destDefault, entry.name);
+        try {
+          if (entry.isDirectory()) {
+            fs.cpSync(srcItem, dstItem, {
+              recursive: true,
+              force: true,
+              errorOnExist: false,
+              filter: (p) => {
+                const base = path.basename(p);
+                if (ALWAYS_SKIP.has(base)) return false;
+                if (!opts.mediaAndCaches && MEDIA_AND_CACHE_ITEMS.has(base)) return false;
+                return true;
+              },
+            });
+          } else if (entry.isFile()) {
+            fs.copyFileSync(srcItem, dstItem);
+          }
+        } catch {
+          // Skip transient locked files gracefully
+        }
+      }
 
       this.db.logActivity(
         'restore',
         created.name,
-        `Importado do ${source.browserName} (${source.profileDirName})`
+        `Importado do ${source.browserName} (${source.accountTypeLabel})`
       );
 
       return { ok: true, profile: created };
