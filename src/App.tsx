@@ -578,7 +578,12 @@ export const App: React.FC = () => {
             }}
             onSaveCloudConfig={handleSaveCloudConfig}
             onUploadToCloud={handleUploadToCloud}
-            onDownloadFromCloud={handleDownloadFromCloud}
+            onOpenAccount={() => setSupabaseModalOpen(true)}
+            onSyncNow={async () => {
+              const res = await api.supabaseSyncNow();
+              showToast(res.ok ? 'success' : 'error', res.message);
+              await refreshState();
+            }}
           />
         )}
 
