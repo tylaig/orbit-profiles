@@ -97,6 +97,11 @@ export function getDirectorySize(dirPath: string): number {
   return total;
 }
 
+const DEFAULT_SUPABASE_URL =
+  process.env.ORBIT_SUPABASE_URL || 'https://ouzohiiulrusrcegwvla.supabase.co';
+const DEFAULT_SUPABASE_ANON_KEY =
+  process.env.ORBIT_SUPABASE_ANON_KEY || 'sb_publishable_k6fNUo0OGu2IXJ2eBH3GHA_GhpB0xnk';
+
 function hashPin(pin: string): string {
   const salt = 'orbit-profiles-lock-v2';
   return crypto.scryptSync(pin, salt, 32).toString('hex');
@@ -247,6 +252,11 @@ export class DatabaseService {
         autoBackupOnClose: false,
         encryptionPassword: '',
       },
+      supabase: {
+        url: DEFAULT_SUPABASE_URL,
+        anonKey: DEFAULT_SUPABASE_ANON_KEY,
+        autoSyncOnLaunch: true,
+      },
     };
 
     return {
@@ -278,6 +288,14 @@ export class DatabaseService {
       }
       if (parsed.settings.cloudSync && parsed.settings.cloudSync.encryptionPassword === undefined) {
         parsed.settings.cloudSync.encryptionPassword = '';
+      }
+      if (!parsed.settings.supabase || !parsed.settings.supabase.url) {
+        parsed.settings.supabase = {
+          ...(parsed.settings.supabase || {}),
+          url: DEFAULT_SUPABASE_URL,
+          anonKey: DEFAULT_SUPABASE_ANON_KEY,
+          autoSyncOnLaunch: true,
+        };
       }
       return parsed;
     } catch {

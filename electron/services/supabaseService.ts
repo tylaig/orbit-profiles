@@ -20,8 +20,11 @@ export class SupabaseService {
 
   private async initFromSavedSettings(): Promise<void> {
     const supa = this.db.getState().settings.supabase;
-    const url = supa?.url || process.env.ORBIT_SUPABASE_URL || '';
-    const anonKey = supa?.anonKey || process.env.ORBIT_SUPABASE_ANON_KEY || '';
+    const url = supa?.url || process.env.ORBIT_SUPABASE_URL || 'https://ouzohiiulrusrcegwvla.supabase.co';
+    const anonKey =
+      supa?.anonKey ||
+      process.env.ORBIT_SUPABASE_ANON_KEY ||
+      'sb_publishable_k6fNUo0OGu2IXJ2eBH3GHA_GhpB0xnk';
     if (!url || !anonKey) return;
 
     this.client = createClient(url, anonKey, {
