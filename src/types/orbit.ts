@@ -257,6 +257,13 @@ export interface BrowserDownloadProgress {
   message?: string;
 }
 
+export interface AvailableChromeVersion {
+  milestone: string;
+  version: string;
+  channel?: 'Stable' | 'Beta' | 'Dev' | 'Canary';
+  downloadUrl: string;
+}
+
 export interface OrbitAPI {
   // Initial load & DB
   getState: () => Promise<{
@@ -339,7 +346,11 @@ export interface OrbitAPI {
 
   // Multi-Browser & Embedded Engine
   rescanBrowsers: () => Promise<Array<{ name: string; path: string }>>;
-  downloadEmbeddedBrowser: () => Promise<{ ok: boolean; version?: string; executablePath?: string; error?: string }>;
+  listAvailableChromeVersions: () => Promise<AvailableChromeVersion[]>;
+  downloadEmbeddedBrowser: (
+    version?: string,
+    downloadUrl?: string
+  ) => Promise<{ ok: boolean; version?: string; executablePath?: string; error?: string }>;
   removeEmbeddedBrowser: () => Promise<{ ok: boolean }>;
   onBrowserDownloadProgress: (callback: (progress: BrowserDownloadProgress) => void) => () => void;
 

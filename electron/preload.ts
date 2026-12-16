@@ -121,7 +121,9 @@ const api: OrbitAPI = {
 
   // Multi-Browser & Embedded Engine
   rescanBrowsers: () => ipcRenderer.invoke('orbit:rescan-browsers'),
-  downloadEmbeddedBrowser: () => ipcRenderer.invoke('orbit:download-embedded-browser'),
+  listAvailableChromeVersions: () => ipcRenderer.invoke('orbit:list-chrome-versions'),
+  downloadEmbeddedBrowser: (version?: string, downloadUrl?: string) =>
+    ipcRenderer.invoke('orbit:download-embedded-browser', version, downloadUrl),
   removeEmbeddedBrowser: () => ipcRenderer.invoke('orbit:remove-embedded-browser'),
   onBrowserDownloadProgress: (callback) => {
     const listener = (_e: Electron.IpcRendererEvent, progress: Parameters<typeof callback>[0]) =>

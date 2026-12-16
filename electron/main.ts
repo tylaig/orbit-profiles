@@ -432,12 +432,19 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('orbit:get-chrome-version-info', () => browserManager.getChromeVersionInfo());
   ipcMain.handle('orbit:rescan-browsers', () => dbService.rescanBrowsers());
-  ipcMain.handle('orbit:download-embedded-browser', () =>
-    browserManager.downloadEmbeddedBrowser((progress) => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('orbit:browser-download-progress', progress);
-      }
-    })
+  ipcMain.handle('orbit:list-chrome-versions', () => browserManager.listAvailableChromeVersions());
+  ipcMain.handle(
+    'orbit:download-embedded-browser',
+    (_e, version?: string, downloadUrl?: string) =>
+      browserManager.downloadEmbeddedBrowser(
+        (progress) => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('orbit:browser-download-progress', progress);
+          }
+        },
+        version,
+        downloadUrl
+      )
   );
   ipcMain.handle('orbit:remove-embedded-browser', () => browserManager.removeEmbeddedBrowser());
 
@@ -454,6 +461,19 @@ function registerIpcHandlers(): void {
     });
     if (res.canceled || res.filePaths.length === 0) return null;
     return res.filePaths[0];
+  });
+}
+
+const gotTheLock = app.requestSingleInstanceLock();
+if (!gotTheLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
   });
 }
 

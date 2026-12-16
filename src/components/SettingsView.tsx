@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import {
   AppSettings,
+  AvailableChromeVersion,
   BrowserDownloadProgress,
   ChromeVersionInfo,
   UpdateCheckResult,
@@ -58,6 +59,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const [downloadingEmbedded, setDownloadingEmbedded] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState<BrowserDownloadProgress | null>(null);
+  const [availableVersions, setAvailableVersions] = useState<AvailableChromeVersion[]>([]);
+  const [loadingVersions, setLoadingVersions] = useState(false);
+  const [selectedVersion, setSelectedVersion] = useState('');
 
   const hasEmbeddedBrowser = settings.detectedBrowsers.some((b) =>
     b.name.toLowerCase().includes('embutido')
@@ -77,8 +81,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
+  const loadAvailableVersions = async () => {
+    setLoadingVersions(true);
+    try {
+      const list = await api.listAvailableChromeVersions();
+      setAvailableVersions(list);
+      const stable = list.find((v) => v.channel === 'Stable') || list[0];
+      if (stable) setSelectedVersion(stable.version);
+    } finally {
+      setLoadingVersions(false);
+    }
+  };
+
   useEffect(() => {
     loadChromeVersion();
+    loadAvailableVersions();
     const unsub = api.onBrowserDownloadProgress((p) => {
       setDownloadProgress(p);
     });
@@ -108,14 +125,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const handleDownloadEmbedded = async () => {
+    const picked = availableVersions.find((v) => v.version === selectedVersion);
     setDownloadingEmbedded(true);
     setDownloadProgress({
       stage: 'fetching',
       percent: 2,
-      message: 'Iniciando download do Motor Embutido...',
+      version: picked?.version,
+      message: picked
+        ? `Iniciando download do Google Chrome ${picked.version}...`
+        : 'Iniciando download do Motor Embutido...',
     });
     try {
-      const res = await api.downloadEmbeddedBrowser();
+      const res = await api.downloadEmbeddedBrowser(picked?.version, picked?.downloadUrl);
       if (res.ok && res.executablePath) {
         setChromePath(res.executablePath);
         await onRefresh();
@@ -302,15 +323,40 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={selectedVersion}
+                onChange={(e) => setSelectedVersion(e.target.value)}
+                disabled={loadingVersions || downloadingEmbedded || availableVersions.length === 0}
+                className={`px-3.5 py-2 rounded-full text-[12.5px] font-mono border outline-none min-w-[230px] ${
+                  dark
+                    ? 'bg-[#1E1F20] border-[#3C4043] text-[#E3E3E3]'
+                    : 'bg-white border-[#D2D6DC] text-[#1F1F1F]'
+                }`}
+                title="Escolha a versão oficial do Google Chrome para baixar"
+              >
+                {loadingVersions ? (
+                  <option value="">Carregando versões...</option>
+                ) : availableVersions.length === 0 ? (
+                  <option value="">Última Estável (automático)</option>
+                ) : (
+                  availableVersions.map((v) => (
+                    <option key={v.version} value={v.version}>
+                      Chrome {v.milestone} ({v.version}){v.channel ? ` — ${v.channel}` : ''}
+                    </option>
+                  ))
+                )}
+              </select>
+
               {hasEmbeddedBrowser && !downloadingEmbedded && (
                 <button
                   type="button"
                   onClick={handleRemoveEmbedded}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[12px] font-medium text-[#D93025] hover:bg-[#D93025]/10 cursor-pointer"
+                  title="Remover todos os motores embutidos baixados"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  Remover
+                  Limpar
                 </button>
               )}
               <button
@@ -321,11 +367,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>
-                  {downloadingEmbedded
-                    ? 'Baixando...'
-                    : hasEmbeddedBrowser
-                      ? 'Atualizar Motor Embutido'
-                      : 'Baixar Motor Embutido'}
+                  {downloadingEmbedded ? 'Baixando...' : 'Baixar Versão Selecionada'}
                 </span>
               </button>
             </div>

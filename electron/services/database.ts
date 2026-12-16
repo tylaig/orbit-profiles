@@ -11,33 +11,82 @@ import {
   SavedProxy,
 } from '../../src/types/orbit';
 
-export function findEmbeddedBrowserExecutable(baseDir?: string): string | null {
-  if (!baseDir) return null;
-  const embRoot = path.join(baseDir, 'embedded-browser');
-  if (!fs.existsSync(embRoot)) return null;
-
+function findChromeExecutableInRoot(rootDir: string): string | null {
   const candidates = [
-    path.join(embRoot, 'chrome-linux64', 'chrome'),
-    path.join(embRoot, 'chrome-linux-arm64', 'chrome'),
-    path.join(embRoot, 'chrome-win64', 'chrome.exe'),
-    path.join(embRoot, 'chrome-win32', 'chrome.exe'),
-    path.join(embRoot, 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'),
-    path.join(embRoot, 'chrome-mac-x64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'),
+    path.join(rootDir, 'chrome-linux64', 'chrome'),
+    path.join(rootDir, 'chrome-linux-arm64', 'chrome'),
+    path.join(rootDir, 'chrome-win64', 'chrome.exe'),
+    path.join(rootDir, 'chrome-win32', 'chrome.exe'),
+    path.join(rootDir, 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'),
+    path.join(rootDir, 'chrome-mac-x64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'),
   ];
-
   for (const c of candidates) {
     if (fs.existsSync(c)) return c;
   }
   return null;
 }
 
-export function detectInstalledBrowsers(baseDir?: string): Array<{ name: string; path: string }> {
-  let candidates: Array<{ name: string; path: string }> = [];
+export function findEmbeddedBrowserExecutable(baseDir?: string, specificVersion?: string): string | null {
+  if (!baseDir) return null;
+  const embRoot = path.join(baseDir, 'embedded-browser');
+  if (!fs.existsSync(embRoot)) return null;
 
-  const embedded = findEmbeddedBrowserExecutable(baseDir);
-  if (embedded) {
-    candidates.push({ name: 'Orbit Motor Embutido (Chrome Oficial)', path: embedded });
+  if (specificVersion) {
+    return findChromeExecutableInRoot(path.join(embRoot, specificVersion));
   }
+
+  // Check per-version subdirectories first (newest first)
+  try {
+    const entries = fs.readdirSync(embRoot, { withFileTypes: true });
+    const versionDirs = entries
+      .filter((e) => e.isDirectory() && /^\d+\./.test(e.name))
+      .map((e) => e.name)
+      .sort()
+      .reverse();
+    for (const v of versionDirs) {
+      const found = findChromeExecutableInRoot(path.join(embRoot, v));
+      if (found) return found;
+    }
+  } catch {
+    // ignore
+  }
+
+  // Legacy flat directory fallback
+  return findChromeExecutableInRoot(embRoot);
+}
+
+export function findAllEmbeddedBrowsers(baseDir?: string): Array<{ name: string; path: string }> {
+  if (!baseDir) return [];
+  const embRoot = path.join(baseDir, 'embedded-browser');
+  if (!fs.existsSync(embRoot)) return [];
+
+  const list: Array<{ name: string; path: string }> = [];
+  try {
+    const entries = fs.readdirSync(embRoot, { withFileTypes: true });
+    const versionDirs = entries
+      .filter((e) => e.isDirectory() && /^\d+\./.test(e.name))
+      .map((e) => e.name)
+      .sort()
+      .reverse();
+    for (const v of versionDirs) {
+      const exe = findChromeExecutableInRoot(path.join(embRoot, v));
+      if (exe) {
+        list.push({ name: `Orbit Embutido (Chrome ${v})`, path: exe });
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  const legacy = findChromeExecutableInRoot(embRoot);
+  if (legacy) {
+    list.push({ name: 'Orbit Motor Embutido (Chrome Oficial)', path: legacy });
+  }
+  return list;
+}
+
+export function detectInstalledBrowsers(baseDir?: string): Array<{ name: string; path: string }> {
+  let candidates: Array<{ name: string; path: string }> = [...findAllEmbeddedBrowsers(baseDir)];
 
   if (process.platform === 'win32') {
     const pf = process.env['ProgramFiles'] || 'C:\\Program Files';
@@ -389,9 +438,24 @@ export class DatabaseService {
   }
 
   private save(data: OrbitDatabase = this.db): void {
-    const tmp = this.dbPath + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf-8');
-    fs.renameSync(tmp, this.dbPath);
+    const payload = JSON.stringify(data, null, 2);
+    const tmp = `${this.dbPath}.${process.pid}.${crypto.randomUUID().slice(0, 8)}.tmp`;
+    try {
+      fs.mkdirSync(this.baseDir, { recursive: true });
+      fs.writeFileSync(tmp, payload, 'utf-8');
+      fs.renameSync(tmp, this.dbPath);
+    } catch {
+      try {
+        if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+      } catch {
+        // ignore cleanup error
+      }
+      try {
+        fs.writeFileSync(this.dbPath, payload, 'utf-8');
+      } catch {
+        // Never crash main process on transient fs race
+      }
+    }
   }
 
   public logActivity(

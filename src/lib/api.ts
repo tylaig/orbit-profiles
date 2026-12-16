@@ -439,6 +439,7 @@ function createWebFallbackAPI(): OrbitAPI {
       downloadUrl: 'https://www.google.com/chrome/',
     }),
     rescanBrowsers: async () => db.settings.detectedBrowsers,
+    listAvailableChromeVersions: async () => [],
     downloadEmbeddedBrowser: async () => ({ ok: false, error: 'Disponível no app Desktop.' }),
     removeEmbeddedBrowser: async () => ({ ok: true }),
     onBrowserDownloadProgress: () => () => {},
