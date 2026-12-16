@@ -31,7 +31,9 @@ O **Orbit Profiles** permite gerenciar dezenas ou centenas de contas (Google Ads
   - Exportação de perfis ou projetos completos em `.orbit.zip` ou `.orbit.enc` (**criptografia AES-256-GCM**).
   - **Backup automático ao fechar o navegador** e **Limpeza de Cache com 1 clique** (libera espaço sem deslogar nenhuma conta).
   - **Sincronização em Equipe via Supabase** com login, Storage privado e **Trava de Sessão em Tempo Real** (impede duas pessoas de abrirem o mesmo perfil simultaneamente).
-- **Produtividade & Segurança**: Paleta de comandos rápida (`Ctrl+K`), ações em lote, tema Claro/Escuro, ícone na bandeja do sistema (System Tray) e bloqueio do app por PIN/Senha Mestra.
+- **Importar Perfis do Chrome Existentes**: Detecta automaticamente todos os perfis já existentes no seu Google Chrome / Chromium / Edge / Brave (nome, e-mail Google e dados) para importar e sincronizar na nuvem com 1 clique.
+- **Equipe & Permissões (RBAC)**: Convide colaboradores por e-mail, controle o acesso por projeto e veja em tempo real via **Supabase Realtime** quem está com qual perfil aberto.
+- **Produtividade & Segurança**: Paleta de comandos rápida (`Ctrl+K`), ações em lote, importar/exportar cookies (JSON/Netscape), verificador de atualizações, tema Claro/Escuro, ícone na bandeja do sistema (System Tray) e bloqueio do app por PIN/Senha Mestra.
 
 ---
 
@@ -41,9 +43,9 @@ Baixe a versão mais recente diretamente em **[Releases do GitHub](https://githu
 
 | Sistema | Arquivo | Recomendado para |
 | :--- | :--- | :--- |
-| **Windows (Instalador)** | `Orbit Profiles Setup 3.0.0.exe` | Instalação completa com atalho no Menu Iniciar e Área de Trabalho |
-| **Windows (Portátil)** | `Orbit Profiles 3.0.0.exe` | Executar direto sem instalar (ideal para pen drive ou teste rápido) |
-| **Linux (Universal)** | `Orbit Profiles-3.0.0.AppImage` | Fedora, Ubuntu, Debian, Arch, Mint e derivados |
+| **Windows (Instalador)** | `Orbit Profiles Setup 4.0.0.exe` | Instalação completa com atalho no Menu Iniciar e Área de Trabalho |
+| **Windows (Portátil)** | `Orbit Profiles 4.0.0.exe` | Executar direto sem instalar (ideal para pen drive ou teste rápido) |
+| **Linux (Universal)** | `Orbit Profiles-4.0.0.AppImage` | Fedora, Ubuntu, Debian, Arch, Mint e derivados |
 
 ---
 

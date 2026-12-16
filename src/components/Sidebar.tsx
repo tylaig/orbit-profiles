@@ -14,11 +14,12 @@ import {
   Search,
   Lock,
   Cloud,
+  Users,
 } from 'lucide-react';
 import { BrowserProfile, Project, RunningProfileInfo, SupabaseSettings } from '../types/orbit';
 import { OrbitLogo } from './OrbitLogo';
 
-export type NavSection = 'dashboard' | 'all' | 'running' | 'project' | 'proxies' | 'backups' | 'settings';
+export type NavSection = 'dashboard' | 'all' | 'running' | 'project' | 'proxies' | 'backups' | 'team' | 'settings';
 
 interface SidebarProps {
   dark: boolean;
@@ -88,7 +89,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   dark ? 'bg-[#282A2C] text-[#A8C7FA]' : 'bg-[#D3E3FD] text-[#0B57D0]'
                 }`}
               >
-                v3
+                v4
               </span>
             </div>
             <p className={`text-[11.5px] truncate ${dark ? 'text-[#8E918F]' : 'text-[#5F6368]'}`}>
@@ -185,6 +186,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <span className="flex items-center gap-3">
             <CloudUpload className="w-[18px] h-[18px]" />
             <span>Backups & Nuvem</span>
+          </span>
+        </button>
+
+        <button
+          onClick={() => onSelectSection('team', null)}
+          className={navItemClass(activeSection === 'team')}
+        >
+          <span className="flex items-center gap-3">
+            <Users className="w-[18px] h-[18px]" />
+            <span>Equipe & Permissões</span>
           </span>
         </button>
       </nav>

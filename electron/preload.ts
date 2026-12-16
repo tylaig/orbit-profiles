@@ -91,6 +91,32 @@ const api: OrbitAPI = {
     ipcRenderer.invoke('orbit:supabase-upload-backup', backupId),
   supabasePullProfileSession: (profileId: string) =>
     ipcRenderer.invoke('orbit:supabase-pull-profile-session', profileId),
+  onCloudUpdated: (callback: () => void) => {
+    const listener = () => callback();
+    ipcRenderer.on('orbit:cloud-updated', listener);
+    return () => {
+      ipcRenderer.removeListener('orbit:cloud-updated', listener);
+    };
+  },
+
+  // Team & RBAC
+  listTeamMembers: () => ipcRenderer.invoke('orbit:team-list'),
+  inviteTeamMember: (email: string, role: 'admin' | 'member', allowedProjectIds: string[] | null) =>
+    ipcRenderer.invoke('orbit:team-invite', email, role, allowedProjectIds),
+  removeTeamMember: (memberId: string) => ipcRenderer.invoke('orbit:team-remove', memberId),
+  revokeTeamInvite: (inviteId: string) => ipcRenderer.invoke('orbit:team-revoke-invite', inviteId),
+
+  // Chrome Profile Importer
+  scanChromeProfiles: () => ipcRenderer.invoke('orbit:scan-chrome-profiles'),
+  importChromeProfiles: (sources, targetProjectId: string) =>
+    ipcRenderer.invoke('orbit:import-chrome-profiles', sources, targetProjectId),
+
+  // Cookies & Updates
+  exportProfileCookies: (profileId: string) =>
+    ipcRenderer.invoke('orbit:export-profile-cookies', profileId),
+  importProfileCookies: (profileId: string) =>
+    ipcRenderer.invoke('orbit:import-profile-cookies', profileId),
+  checkForUpdates: () => ipcRenderer.invoke('orbit:check-for-updates'),
 
   // Settings
   updateSettings: (patch: Partial<AppSettings>) =>

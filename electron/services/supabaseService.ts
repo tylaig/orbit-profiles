@@ -1,20 +1,77 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { BrowserProfile, Project, SavedProxy } from '../../src/types/orbit';
+import crypto from 'crypto';
+import AdmZip from 'adm-zip';
+import { createClient, RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
+import {
+  BrowserProfile,
+  ProfileCredential,
+  Project,
+  SavedProxy,
+  WorkspaceInvite,
+  WorkspaceMember,
+} from '../../src/types/orbit';
 import { DatabaseService } from './database';
 import { BackupManager } from './backupManager';
+
+const CRED_ENC_MARKER = '__orbit_enc_v1__';
+
+function encryptCredentialsPayload(creds: ProfileCredential[], password: string): unknown {
+  if (!password || creds.length === 0) return creds;
+  const salt = crypto.randomBytes(16);
+  const iv = crypto.randomBytes(12);
+  const key = crypto.scryptSync(password, salt, 32);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const plain = Buffer.from(JSON.stringify(creds), 'utf-8');
+  const enc = Buffer.concat([cipher.update(plain), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return {
+    [CRED_ENC_MARKER]: true,
+    payload: Buffer.concat([salt, iv, tag, enc]).toString('base64'),
+  };
+}
+
+function decryptCredentialsPayload(raw: unknown, password: string): ProfileCredential[] {
+  if (Array.isArray(raw)) return raw as ProfileCredential[];
+  if (
+    raw &&
+    typeof raw === 'object' &&
+    (raw as Record<string, unknown>)[CRED_ENC_MARKER] === true &&
+    typeof (raw as Record<string, unknown>).payload === 'string'
+  ) {
+    if (!password) return [];
+    try {
+      const buf = Buffer.from((raw as { payload: string }).payload, 'base64');
+      const salt = buf.subarray(0, 16);
+      const iv = buf.subarray(16, 28);
+      const tag = buf.subarray(28, 44);
+      const ciphertext = buf.subarray(44);
+      const key = crypto.scryptSync(password, salt, 32);
+      const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+      decipher.setAuthTag(tag);
+      const plain = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf-8');
+      const parsed = JSON.parse(plain);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
 
 export class SupabaseService {
   private db: DatabaseService;
   private backupManager: BackupManager;
   private client: SupabaseClient | null = null;
+  private realtimeChannel: RealtimeChannel | null = null;
+  private onRealtimeChange?: () => void;
   private machineName = os.hostname();
 
-  constructor(db: DatabaseService, backupManager: BackupManager) {
+  constructor(db: DatabaseService, backupManager: BackupManager, onRealtimeChange?: () => void) {
     this.db = db;
     this.backupManager = backupManager;
+    this.onRealtimeChange = onRealtimeChange;
     this.initFromSavedSettings().catch(() => {});
   }
 
@@ -47,11 +104,71 @@ export class SupabaseService {
               userEmail: data.session.user.email || supa.userEmail,
             },
           });
+          if (supa.workspaceId) {
+            this.subscribeRealtime(supa.workspaceId);
+          }
         }
       } catch {
         // Session expired — user will sign in again
       }
     }
+  }
+
+  private subscribeRealtime(workspaceId: string): void {
+    const client = this.getClient();
+    if (!client) return;
+    if (this.realtimeChannel) {
+      client.removeChannel(this.realtimeChannel).catch(() => {});
+      this.realtimeChannel = null;
+    }
+
+    this.realtimeChannel = client
+      .channel(`orbit-ws-${workspaceId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'orbit_profiles',
+          filter: `workspace_id=eq.${workspaceId}`,
+        },
+        (payload) => {
+          const row = payload.new as Record<string, unknown> | null;
+          if (row && typeof row.id === 'string') {
+            const encPwd = this.db.getState().settings.cloudSync.encryptionPassword?.trim() || '';
+            const mapped: BrowserProfile = {
+              id: row.id,
+              projectId: String(row.project_id || ''),
+              name: String(row.name || 'Perfil'),
+              accountEmail: String(row.account_email || ''),
+              color: String(row.color || '#1A73E8'),
+              tags: Array.isArray(row.tags) ? (row.tags as string[]) : [],
+              notes: String(row.notes || ''),
+              startupUrls: Array.isArray(row.startup_urls) ? (row.startup_urls as string[]) : [],
+              proxyMode: (row.proxy_mode as BrowserProfile['proxyMode']) || 'none',
+              savedProxyId: (row.saved_proxy_id as string) || undefined,
+              proxy: (row.proxy_config as BrowserProfile['proxy']) || { type: 'none', host: '', port: '' },
+              userAgent: String(row.user_agent || ''),
+              language: String(row.language || 'pt-BR'),
+              timezone: String(row.timezone || 'America/Sao_Paulo'),
+              windowSize: String(row.window_size || '1440,900'),
+              webrtcProtection: Boolean(row.webrtc_protection),
+              credentials: decryptCredentialsPayload(row.credentials, encPwd),
+              activeLockEmail: (row.active_lock_email as string) || null,
+              activeLockMachine: (row.active_lock_machine as string) || null,
+              activeLockAt: (row.active_lock_at as string) || null,
+              latestCloudBackupPath: (row.latest_backup_path as string) || null,
+              lastLaunchedAt: (row.last_launched_at as string) || undefined,
+              lastBackupAt: (row.latest_backup_at as string) || undefined,
+              createdAt: String(row.created_at || new Date().toISOString()),
+              updatedAt: String(row.updated_at || new Date().toISOString()),
+            };
+            this.db.upsertProfileFromCloud(mapped);
+            this.onRealtimeChange?.();
+          }
+        }
+      )
+      .subscribe();
   }
 
   private getClient(): SupabaseClient | null {
@@ -118,7 +235,6 @@ export class SupabaseService {
       if (ws?.id) return ws;
     }
 
-    // Fallback: create workspace if trigger didn't run
     const wsId = 'ws_' + Math.random().toString(36).slice(2, 12);
     const wsName = `${userEmail.split('@')[0]} — Workspace`;
     await client.from('orbit_workspaces').insert({ id: wsId, name: wsName, owner_id: userId });
@@ -159,7 +275,7 @@ export class SupabaseService {
       },
     });
 
-    // Trigger immediate bidirectional sync
+    this.subscribeRealtime(ws.id);
     await this.syncNow().catch(() => {});
 
     return { ok: true, email: data.user.email || email, workspaceName: ws.name };
@@ -195,6 +311,7 @@ export class SupabaseService {
           refreshToken: data.session.refresh_token,
         },
       });
+      this.subscribeRealtime(ws.id);
       await this.syncNow().catch(() => {});
       return { ok: true, message: 'Conta criada e conectada ao Supabase!' };
     }
@@ -208,6 +325,10 @@ export class SupabaseService {
   public async signOut(): Promise<{ ok: boolean }> {
     const client = this.getClient();
     if (client) {
+      if (this.realtimeChannel) {
+        await client.removeChannel(this.realtimeChannel).catch(() => {});
+        this.realtimeChannel = null;
+      }
       await client.auth.signOut().catch(() => {});
     }
     const current = this.db.getState().settings.supabase;
@@ -236,9 +357,9 @@ export class SupabaseService {
 
     const wsId = supa.workspaceId;
     const state = this.db.getState();
+    const encPwd = state.settings.cloudSync.encryptionPassword?.trim() || '';
 
     try {
-      // 1. Push local projects
       for (const proj of state.projects) {
         await client.from('orbit_projects').upsert({
           id: proj.id,
@@ -253,7 +374,6 @@ export class SupabaseService {
         });
       }
 
-      // 2. Push local proxies
       for (const prx of state.proxies) {
         await client.from('orbit_proxies').upsert({
           id: prx.id,
@@ -275,7 +395,6 @@ export class SupabaseService {
         });
       }
 
-      // 3. Push local profiles
       for (const prof of state.profiles) {
         await client.from('orbit_profiles').upsert({
           id: prof.id,
@@ -295,14 +414,13 @@ export class SupabaseService {
           timezone: prof.timezone || 'America/Sao_Paulo',
           window_size: prof.windowSize || '1440,900',
           webrtc_protection: Boolean(prof.webrtcProtection),
-          credentials: prof.credentials || [],
+          credentials: encryptCredentialsPayload(prof.credentials || [], encPwd),
           last_launched_at: prof.lastLaunchedAt || null,
           created_at: prof.createdAt,
           updated_at: prof.updatedAt,
         });
       }
 
-      // 4. Pull remote projects
       const { data: remoteProjects } = await client
         .from('orbit_projects')
         .select('*')
@@ -322,7 +440,6 @@ export class SupabaseService {
         this.db.upsertProjectFromCloud(mapped);
       }
 
-      // 5. Pull remote proxies
       const { data: remoteProxies } = await client
         .from('orbit_proxies')
         .select('*')
@@ -349,7 +466,6 @@ export class SupabaseService {
         this.db.upsertProxyFromCloud(mapped);
       }
 
-      // 6. Pull remote profiles (including Live Session Lock & Latest Backup path)
       const { data: remoteProfiles } = await client
         .from('orbit_profiles')
         .select('*')
@@ -373,7 +489,7 @@ export class SupabaseService {
           timezone: rpr.timezone || 'America/Sao_Paulo',
           windowSize: rpr.window_size || '1440,900',
           webrtcProtection: Boolean(rpr.webrtc_protection),
-          credentials: Array.isArray(rpr.credentials) ? rpr.credentials : [],
+          credentials: decryptCredentialsPayload(rpr.credentials, encPwd),
           activeLockEmail: rpr.active_lock_email,
           activeLockMachine: rpr.active_lock_machine,
           activeLockAt: rpr.active_lock_at,
@@ -392,7 +508,7 @@ export class SupabaseService {
 
       return {
         ok: true,
-        message: `Sincronizado com Supabase (${(remoteProjects || []).length} projetos, ${(remoteProfiles || []).length} perfis).`,
+        message: `Sincronizado (${(remoteProjects || []).length} projetos, ${(remoteProfiles || []).length} perfis).`,
       };
     } catch (err) {
       return {
@@ -511,7 +627,10 @@ export class SupabaseService {
     return { ok: true, message: 'Backup enviado para o Supabase Storage!' };
   }
 
-  public async pullProfileSessionFromSupabase(profileId: string): Promise<{ ok: boolean; message: string }> {
+  public async pullProfileSessionFromSupabase(
+    profileId: string,
+    inPlace = false
+  ): Promise<{ ok: boolean; message: string }> {
     const client = this.getClient();
     const supa = this.db.getState().settings.supabase;
     if (!client || !supa?.workspaceId) {
@@ -540,9 +659,111 @@ export class SupabaseService {
     const localFile = path.join(this.db.getBackupsDir(), path.basename(remoteProf.latest_backup_path));
     fs.writeFileSync(localFile, buf);
 
+    if (inPlace) {
+      // Unpack directly into existing profile's isolated directory (Zero-Friction Cross-Device Sync)
+      const destDir = this.db.getProfileDataDir(profileId);
+      const ok = this.backupManager.unpackBackupIntoDirectory(localFile, destDir);
+      if (!ok.ok) return { ok: false, message: ok.error || 'Falha ao extrair sessão.' };
+      this.db.updateProfile(profileId, { latestCloudBackupPath: remoteProf.latest_backup_path });
+      return { ok: true, message: `Sessão atualizada do Supabase para "${remoteProf.name}"!` };
+    }
+
     const res = this.backupManager.importProfileFromZip(localFile, remoteProf.project_id);
     if (!res.ok) return { ok: false, message: res.error || 'Falha ao restaurar sessão.' };
-
     return { ok: true, message: `Sessão de "${remoteProf.name}" baixada do Supabase!` };
+  }
+
+  // Team & RBAC Management
+  public async listTeamMembers(): Promise<{
+    ok: boolean;
+    members: WorkspaceMember[];
+    invites: WorkspaceInvite[];
+    error?: string;
+  }> {
+    const client = this.getClient();
+    const supa = this.db.getState().settings.supabase;
+    if (!client || !supa?.workspaceId) {
+      return { ok: false, members: [], invites: [], error: 'Faça login no Supabase para gerenciar a equipe.' };
+    }
+
+    const [{ data: mems, error: memErr }, { data: invs }] = await Promise.all([
+      client
+        .from('orbit_workspace_members')
+        .select('*')
+        .eq('workspace_id', supa.workspaceId)
+        .order('created_at', { ascending: true }),
+      client
+        .from('orbit_workspace_invites')
+        .select('*')
+        .eq('workspace_id', supa.workspaceId)
+        .order('created_at', { ascending: false }),
+    ]);
+
+    if (memErr) return { ok: false, members: [], invites: [], error: memErr.message };
+
+    const members: WorkspaceMember[] = (mems || []).map((m) => ({
+      id: m.id,
+      workspaceId: m.workspace_id,
+      userId: m.user_id,
+      userEmail: m.user_email || '',
+      role: m.role,
+      allowedProjectIds: m.allowed_project_ids || null,
+      createdAt: m.created_at,
+    }));
+
+    const invites: WorkspaceInvite[] = (invs || []).map((i) => ({
+      id: i.id,
+      workspaceId: i.workspace_id,
+      email: i.email,
+      role: i.role,
+      allowedProjectIds: i.allowed_project_ids || null,
+      createdAt: i.created_at,
+    }));
+
+    return { ok: true, members, invites };
+  }
+
+  public async inviteTeamMember(
+    email: string,
+    role: 'admin' | 'member',
+    allowedProjectIds: string[] | null
+  ): Promise<{ ok: boolean; message: string }> {
+    const client = this.getClient();
+    const supa = this.db.getState().settings.supabase;
+    if (!client || !supa?.workspaceId || !supa.userId) {
+      return { ok: false, message: 'Faça login no Supabase primeiro.' };
+    }
+
+    const { error } = await client.from('orbit_workspace_invites').upsert(
+      {
+        workspace_id: supa.workspaceId,
+        email: email.trim().toLowerCase(),
+        role,
+        allowed_project_ids: allowedProjectIds && allowedProjectIds.length > 0 ? allowedProjectIds : null,
+        invited_by: supa.userId,
+      },
+      { onConflict: 'workspace_id,email' }
+    );
+
+    if (error) return { ok: false, message: error.message };
+    return {
+      ok: true,
+      message: `Convite criado para ${email.trim()}. Assim que a pessoa criar conta no Orbit Profiles, entrará automaticamente neste workspace!`,
+    };
+  }
+
+  public async removeTeamMember(memberId: string): Promise<{ ok: boolean; message?: string }> {
+    const client = this.getClient();
+    if (!client) return { ok: false, message: 'Supabase desconectado.' };
+    const { error } = await client.from('orbit_workspace_members').delete().eq('id', memberId);
+    if (error) return { ok: false, message: error.message };
+    return { ok: true };
+  }
+
+  public async revokeTeamInvite(inviteId: string): Promise<{ ok: boolean }> {
+    const client = this.getClient();
+    if (!client) return { ok: false };
+    await client.from('orbit_workspace_invites').delete().eq('id', inviteId);
+    return { ok: true };
   }
 }

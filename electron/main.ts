@@ -5,10 +5,12 @@ import { DatabaseService } from './services/database';
 import { BrowserManager } from './services/browserManager';
 import { BackupManager } from './services/backupManager';
 import { SupabaseService } from './services/supabaseService';
+import { ChromeImporter } from './services/chromeImporter';
 import {
   AppSettings,
   BrowserProfile,
   CloudSyncConfig,
+  DetectedChromeProfile,
   Project,
   ProxyConfig,
   RunningProfileInfo,
@@ -22,6 +24,7 @@ let dbService: DatabaseService;
 let browserManager: BrowserManager;
 let backupManager: BackupManager;
 let supabaseService: SupabaseService;
+let chromeImporter: ChromeImporter;
 
 function getIconPath(): string {
   return path.join(__dirname, '..', '..', 'build', 'icon.png');
@@ -194,6 +197,16 @@ function registerIpcHandlers(): void {
       if (!lock.ok && lock.warning) {
         return { ok: false, error: lock.warning };
       }
+      // Auto-pull latest cloud session if local dir is empty and cloud backup exists
+      const state = dbService.getState();
+      const prof = dbService.getProfile(id);
+      if (state.settings.supabase?.autoSyncOnLaunch && prof?.latestCloudBackupPath) {
+        const localDir = dbService.getProfileDataDir(id);
+        const hasLocalDefault = fs.existsSync(path.join(localDir, 'Default'));
+        if (!hasLocalDefault) {
+          await supabaseService.pullProfileSessionFromSupabase(id, true).catch(() => {});
+        }
+      }
     }
     return browserManager.launchProfile(id);
   });
@@ -318,8 +331,103 @@ function registerIpcHandlers(): void {
     supabaseService.uploadBackupToSupabase(backupId)
   );
   ipcMain.handle('orbit:supabase-pull-profile-session', (_e, profileId: string) =>
-    supabaseService.pullProfileSessionFromSupabase(profileId)
+    supabaseService.pullProfileSessionFromSupabase(profileId, true)
   );
+
+  // Team & RBAC
+  ipcMain.handle('orbit:team-list', () => supabaseService.listTeamMembers());
+  ipcMain.handle(
+    'orbit:team-invite',
+    (_e, email: string, role: 'admin' | 'member', allowedProjectIds: string[] | null) =>
+      supabaseService.inviteTeamMember(email, role, allowedProjectIds)
+  );
+  ipcMain.handle('orbit:team-remove', (_e, memberId: string) =>
+    supabaseService.removeTeamMember(memberId)
+  );
+  ipcMain.handle('orbit:team-revoke-invite', (_e, inviteId: string) =>
+    supabaseService.revokeTeamInvite(inviteId)
+  );
+
+  // Chrome Profile Importer
+  ipcMain.handle('orbit:scan-chrome-profiles', () => chromeImporter.scanSystemChromeProfiles());
+  ipcMain.handle(
+    'orbit:import-chrome-profiles',
+    async (_e, sources: DetectedChromeProfile[], targetProjectId: string) => {
+      let importedCount = 0;
+      for (const src of sources) {
+        const res = chromeImporter.importChromeProfile(src, targetProjectId);
+        if (res.ok) importedCount++;
+      }
+      if (importedCount > 0 && supabaseService.isAuthenticated()) {
+        supabaseService.syncNow().catch(() => {});
+      }
+      return { ok: importedCount > 0, importedCount };
+    }
+  );
+
+  // Cookies Export/Import
+  ipcMain.handle('orbit:export-profile-cookies', async (_e, profileId: string) => {
+    if (!mainWindow) return { ok: false, message: 'Janela indisponível.' };
+    const prof = dbService.getProfile(profileId);
+    const res = await dialog.showSaveDialog(mainWindow, {
+      title: 'Exportar Cookies do Perfil',
+      defaultPath: `${prof?.name || 'perfil'}-cookies.json`,
+      filters: [{ name: 'Cookies JSON', extensions: ['json'] }],
+    });
+    if (res.canceled || !res.filePath) return { ok: false, message: 'Exportação cancelada.' };
+    return backupManager.exportProfileCookies(profileId, res.filePath);
+  });
+
+  ipcMain.handle('orbit:import-profile-cookies', async (_e, profileId: string) => {
+    if (!mainWindow) return { ok: false, message: 'Janela indisponível.' };
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Importar Cookies (JSON ou Netscape .txt)',
+      properties: ['openFile'],
+      filters: [{ name: 'Cookies (.json, .txt)', extensions: ['json', 'txt'] }],
+    });
+    if (res.canceled || res.filePaths.length === 0) return { ok: false, message: 'Importação cancelada.' };
+    return backupManager.importProfileCookies(profileId, res.filePaths[0]);
+  });
+
+  // Auto-Update Checker (GitHub Releases)
+  ipcMain.handle('orbit:check-for-updates', async () => {
+    const currentVersion = app.getVersion() || '4.0.0';
+    try {
+      const res = await fetch('https://api.github.com/repos/tylaig/orbit-profiles/releases/latest', {
+        headers: { 'User-Agent': 'OrbitProfiles' },
+      });
+      if (!res.ok) {
+        return {
+          ok: true,
+          currentVersion,
+          hasUpdate: false,
+          releaseUrl: 'https://github.com/tylaig/orbit-profiles/releases',
+          message: `Você está na versão v${currentVersion}.`,
+        };
+      }
+      const data = (await res.json()) as { tag_name?: string; html_url?: string };
+      const latest = (data.tag_name || '').replace(/^v/, '');
+      const hasUpdate = Boolean(latest && latest !== currentVersion);
+      return {
+        ok: true,
+        currentVersion,
+        latestVersion: latest || currentVersion,
+        hasUpdate,
+        releaseUrl: data.html_url || 'https://github.com/tylaig/orbit-profiles/releases/latest',
+        message: hasUpdate
+          ? `Nova versão v${latest} disponível!`
+          : `Orbit Profiles v${currentVersion} já está na última versão.`,
+      };
+    } catch {
+      return {
+        ok: true,
+        currentVersion,
+        hasUpdate: false,
+        releaseUrl: 'https://github.com/tylaig/orbit-profiles/releases',
+        message: `Versão atual: v${currentVersion}.`,
+      };
+    }
+  });
 
   // Settings
   ipcMain.handle('orbit:update-settings', (_e, patch: Partial<AppSettings>) =>
@@ -340,7 +448,12 @@ function registerIpcHandlers(): void {
 app.whenReady().then(() => {
   dbService = new DatabaseService(app.getPath('userData'));
   backupManager = new BackupManager(dbService);
-  supabaseService = new SupabaseService(dbService, backupManager);
+  chromeImporter = new ChromeImporter(dbService);
+  supabaseService = new SupabaseService(dbService, backupManager, () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('orbit:cloud-updated');
+    }
+  });
   browserManager = new BrowserManager(
     dbService,
     (running: RunningProfileInfo[]) => {

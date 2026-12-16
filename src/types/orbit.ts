@@ -178,6 +178,45 @@ export interface ProxyTestResult {
   error?: string;
 }
 
+export interface DetectedChromeProfile {
+  id: string;
+  browserName: string;
+  rootDir: string;
+  profileDirName: string;
+  profilePath: string;
+  displayName: string;
+  email: string;
+  diskSizeBytes: number;
+}
+
+export interface WorkspaceMember {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  userEmail: string;
+  role: 'owner' | 'admin' | 'member';
+  allowedProjectIds: string[] | null;
+  createdAt: string;
+}
+
+export interface WorkspaceInvite {
+  id: string;
+  workspaceId: string;
+  email: string;
+  role: 'admin' | 'member';
+  allowedProjectIds: string[] | null;
+  createdAt: string;
+}
+
+export interface UpdateCheckResult {
+  ok: boolean;
+  currentVersion: string;
+  latestVersion?: string;
+  hasUpdate?: boolean;
+  releaseUrl?: string;
+  message?: string;
+}
+
 export interface OrbitAPI {
   // Initial load & DB
   getState: () => Promise<{
@@ -236,6 +275,22 @@ export interface OrbitAPI {
   supabaseSyncNow: () => Promise<{ ok: boolean; message: string }>;
   supabaseUploadBackup: (backupId: string) => Promise<{ ok: boolean; message: string }>;
   supabasePullProfileSession: (profileId: string) => Promise<{ ok: boolean; message: string }>;
+  onCloudUpdated: (callback: () => void) => () => void;
+
+  // Team & RBAC
+  listTeamMembers: () => Promise<{ ok: boolean; members: WorkspaceMember[]; invites: WorkspaceInvite[]; error?: string }>;
+  inviteTeamMember: (email: string, role: 'admin' | 'member', allowedProjectIds: string[] | null) => Promise<{ ok: boolean; message: string }>;
+  removeTeamMember: (memberId: string) => Promise<{ ok: boolean; message?: string }>;
+  revokeTeamInvite: (inviteId: string) => Promise<{ ok: boolean }>;
+
+  // Chrome Profile Importer
+  scanChromeProfiles: () => Promise<DetectedChromeProfile[]>;
+  importChromeProfiles: (sources: DetectedChromeProfile[], targetProjectId: string) => Promise<{ ok: boolean; importedCount: number; error?: string }>;
+
+  // Cookies & Updates
+  exportProfileCookies: (profileId: string) => Promise<{ ok: boolean; message: string }>;
+  importProfileCookies: (profileId: string) => Promise<{ ok: boolean; message: string }>;
+  checkForUpdates: () => Promise<UpdateCheckResult>;
 
   // Settings
   updateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>;

@@ -409,6 +409,25 @@ function createWebFallbackAPI(): OrbitAPI {
     supabaseSyncNow: async () => ({ ok: true, message: 'Sincronizado (preview).' }),
     supabaseUploadBackup: async () => ({ ok: true, message: 'Enviado (preview).' }),
     supabasePullProfileSession: async () => ({ ok: true, message: 'Baixado (preview).' }),
+    onCloudUpdated: () => () => {},
+
+    listTeamMembers: async () => ({ ok: true, members: [], invites: [] }),
+    inviteTeamMember: async (email) => ({ ok: true, message: `Convite enviado para ${email} (preview).` }),
+    removeTeamMember: async () => ({ ok: true }),
+    revokeTeamInvite: async () => ({ ok: true }),
+
+    scanChromeProfiles: async () => [],
+    importChromeProfiles: async () => ({ ok: true, importedCount: 0 }),
+
+    exportProfileCookies: async () => ({ ok: true, message: 'Exportado (preview).' }),
+    importProfileCookies: async () => ({ ok: true, message: 'Importado (preview).' }),
+    checkForUpdates: async () => ({
+      ok: true,
+      currentVersion: '4.0.0',
+      latestVersion: '4.0.0',
+      hasUpdate: false,
+      message: 'Você está na última versão (v4.0.0).',
+    }),
 
     updateSettings: async (patch: Partial<AppSettings>) => {
       db.settings = {

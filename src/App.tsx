@@ -23,6 +23,8 @@ import { CommandPalette } from './components/CommandPalette';
 import { VaultDrawer } from './components/VaultDrawer';
 import { LockScreen } from './components/LockScreen';
 import { SupabaseModal } from './components/SupabaseModal';
+import { ImportChromeModal } from './components/ImportChromeModal';
+import { TeamView } from './components/TeamView';
 
 interface ToastMessage {
   id: number;
@@ -50,6 +52,7 @@ export const App: React.FC = () => {
   const [commandOpen, setCommandOpen] = useState(false);
   const [vaultProfile, setVaultProfile] = useState<BrowserProfile | null>(null);
   const [supabaseModalOpen, setSupabaseModalOpen] = useState(false);
+  const [importChromeOpen, setImportChromeOpen] = useState(false);
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
@@ -77,10 +80,15 @@ export const App: React.FC = () => {
     });
     const unsub = api.onRunningChanged((list) => {
       setRunning(list);
-      // Refresh state subtly so lastLaunchedAt / activityLogs stay fresh
       api.getState().then((s) => setDb(s.db));
     });
-    return () => unsub();
+    const unsubCloud = api.onCloudUpdated(() => {
+      api.getState().then((s) => setDb(s.db));
+    });
+    return () => {
+      unsub();
+      unsubCloud();
+    };
   }, [api, refreshState]);
 
   // Global Ctrl+K shortcut for Command Palette
@@ -498,7 +506,34 @@ export const App: React.FC = () => {
             onOpenFolder={(p) => api.openProfileFolder(p.id)}
             onClearCache={handleClearCache}
             onOpenVault={(p) => setVaultProfile(p)}
+            onOpenImportChrome={() => setImportChromeOpen(true)}
+            onPullCloudSession={async (p) => {
+              const res = await api.supabasePullProfileSession(p.id);
+              showToast(res.ok ? 'success' : 'error', res.message);
+              await refreshState();
+            }}
+            onExportCookies={async (p) => {
+              const res = await api.exportProfileCookies(p.id);
+              if (res.message !== 'Exportação cancelada.') {
+                showToast(res.ok ? 'success' : 'error', res.message);
+              }
+            }}
+            onImportCookies={async (p) => {
+              const res = await api.importProfileCookies(p.id);
+              if (res.message !== 'Importação cancelada.') {
+                showToast(res.ok ? 'success' : 'error', res.message);
+              }
+            }}
             onBulkAction={handleBulkAction}
+          />
+        )}
+
+        {activeSection === 'team' && (
+          <TeamView
+            dark={dark}
+            projects={db.projects}
+            supabase={db.settings.supabase}
+            onOpenSupabase={() => setSupabaseModalOpen(true)}
           />
         )}
 
@@ -579,6 +614,18 @@ export const App: React.FC = () => {
         supabase={db.settings.supabase}
         onClose={() => setSupabaseModalOpen(false)}
         onRefresh={async () => {
+          await refreshState();
+        }}
+      />
+
+      <ImportChromeModal
+        dark={dark}
+        open={importChromeOpen}
+        projects={db.projects}
+        defaultProjectId={activeProjectId || db.projects[0]?.id || ''}
+        onClose={() => setImportChromeOpen(false)}
+        onImported={async (count) => {
+          showToast('success', `${count} perfil(is) do Chrome importado(s) e sincronizado(s)!`);
           await refreshState();
         }}
       />

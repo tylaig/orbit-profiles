@@ -8,8 +8,10 @@ import {
   HardDrive,
   Lock,
   ShieldCheck,
+  RefreshCw,
+  ExternalLink,
 } from 'lucide-react';
-import { AppSettings } from '../types/orbit';
+import { AppSettings, UpdateCheckResult } from '../types/orbit';
 import { LANGUAGE_OPTIONS, TIMEZONE_OPTIONS } from '../lib/format';
 import { getOrbitAPI } from '../lib/api';
 
@@ -35,6 +37,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const [pinInput, setPinInput] = useState('');
   const [lockMsg, setLockMsg] = useState<string | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+
+  const handleCheckUpdates = async () => {
+    setCheckingUpdate(true);
+    try {
+      const res = await getOrbitAPI().checkForUpdates();
+      setUpdateInfo(res);
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   const handleBrowse = async () => {
     const picked = await getOrbitAPI().pickChromeExecutable();
@@ -297,6 +311,40 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </button>
         </div>
       </form>
+
+      {/* Auto-Updater Card */}
+      <div className={`${cardClass} flex flex-wrap items-center justify-between gap-4`}>
+        <div>
+          <h2 className="font-display font-semibold text-[15.5px]">Atualizações do Orbit Profiles</h2>
+          <p className={`text-[12.5px] ${dark ? 'text-[#8E918F]' : 'text-[#5F6368]'}`}>
+            {updateInfo?.message || 'Verifique se há novas versões disponíveis nas Releases do GitHub.'}
+          </p>
+        </div>
+        <div className="flex items-center gap-2.5">
+          {updateInfo?.hasUpdate && updateInfo.releaseUrl && (
+            <a
+              href={updateInfo.releaseUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-[12.5px] font-semibold bg-[#1E8E3E] text-white hover:bg-[#137333]"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              Baixar v{updateInfo.latestVersion}
+            </a>
+          )}
+          <button
+            type="button"
+            onClick={handleCheckUpdates}
+            disabled={checkingUpdate}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-[13px] font-medium border cursor-pointer ${
+              dark ? 'border-[#3C4043] hover:bg-[#282A2C]' : 'border-[#D2D6DC] hover:bg-[#F0F4F9]'
+            }`}
+          >
+            <RefreshCw className={`w-4 h-4 ${checkingUpdate ? 'animate-spin' : ''}`} />
+            <span>Verificar Atualizações</span>
+          </button>
+        </div>
+      </div>
     </div>
   );
 };

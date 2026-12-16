@@ -340,6 +340,106 @@ export class BackupManager {
     }
   }
 
+  public unpackBackupIntoDirectory(
+    zipFilePath: string,
+    destDir: string
+  ): { ok: boolean; error?: string } {
+    try {
+      if (!fs.existsSync(zipFilePath)) {
+        return { ok: false, error: 'Arquivo de backup não encontrado.' };
+      }
+      let raw: Buffer = fs.readFileSync(zipFilePath);
+      if (isEncryptedBuffer(raw)) {
+        const encPassword = this.db.getState().settings.cloudSync.encryptionPassword?.trim() || '';
+        if (!encPassword) {
+          return { ok: false, error: 'Backup criptografado. Defina a senha AES-256 em Backups & Nuvem.' };
+        }
+        try {
+          raw = decryptBuffer(raw, encPassword);
+        } catch {
+          return { ok: false, error: 'Senha de criptografia AES-256 incorreta.' };
+        }
+      }
+
+      const zip = new AdmZip(raw);
+      fs.mkdirSync(destDir, { recursive: true });
+      for (const entry of zip.getEntries()) {
+        if (!entry.entryName.startsWith('user-data/')) continue;
+        const rel = entry.entryName.slice('user-data/'.length);
+        if (!rel || rel.includes('..')) continue;
+        const outPath = path.join(destDir, rel);
+        if (entry.isDirectory) {
+          fs.mkdirSync(outPath, { recursive: true });
+        } else {
+          fs.mkdirSync(path.dirname(outPath), { recursive: true });
+          fs.writeFileSync(outPath, entry.getData());
+        }
+      }
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Erro ao extrair backup.' };
+    }
+  }
+
+  public exportProfileCookies(profileId: string, destPath: string): { ok: boolean; message: string } {
+    const profile = this.db.getProfile(profileId);
+    if (!profile) return { ok: false, message: 'Perfil não encontrado.' };
+    const profileDir = this.db.getProfileDataDir(profileId);
+    const customCookiesFile = path.join(profileDir, 'orbit-cookies.json');
+    const chromeCookiesFile = path.join(profileDir, 'Default', 'Network', 'Cookies');
+    const legacyCookiesFile = path.join(profileDir, 'Default', 'Cookies');
+
+    if (fs.existsSync(customCookiesFile)) {
+      fs.copyFileSync(customCookiesFile, destPath);
+      return { ok: true, message: `Cookies JSON exportados para ${path.basename(destPath)}.` };
+    }
+
+    const src = fs.existsSync(chromeCookiesFile)
+      ? chromeCookiesFile
+      : fs.existsSync(legacyCookiesFile)
+        ? legacyCookiesFile
+        : null;
+
+    if (!src) {
+      return { ok: false, message: 'Nenhum arquivo de cookies encontrado ainda. Abra o perfil e faça login primeiro.' };
+    }
+
+    const payload = {
+      format: 'orbit-cookies-bundle',
+      profileName: profile.name,
+      exportedAt: new Date().toISOString(),
+      chromeCookiesBase64: fs.readFileSync(src).toString('base64'),
+    };
+    fs.writeFileSync(destPath, JSON.stringify(payload, null, 2), 'utf-8');
+    return { ok: true, message: `Cookies exportados para ${path.basename(destPath)}.` };
+  }
+
+  public importProfileCookies(profileId: string, srcPath: string): { ok: boolean; message: string } {
+    const profile = this.db.getProfile(profileId);
+    if (!profile) return { ok: false, message: 'Perfil não encontrado.' };
+    if (!fs.existsSync(srcPath)) return { ok: false, message: 'Arquivo de cookies não encontrado.' };
+
+    const profileDir = this.db.getProfileDataDir(profileId);
+    fs.mkdirSync(path.join(profileDir, 'Default', 'Network'), { recursive: true });
+
+    const text = fs.readFileSync(srcPath, 'utf-8');
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed.format === 'orbit-cookies-bundle' && typeof parsed.chromeCookiesBase64 === 'string') {
+        const buf = Buffer.from(parsed.chromeCookiesBase64, 'base64');
+        fs.writeFileSync(path.join(profileDir, 'Default', 'Network', 'Cookies'), buf);
+        return { ok: true, message: `Sessão de cookies restaurada em "${profile.name}"!` };
+      }
+      // Standard JSON cookie array (e.g. from EditThisCookie / Cookie-Editor)
+      fs.writeFileSync(path.join(profileDir, 'orbit-cookies.json'), JSON.stringify(parsed, null, 2), 'utf-8');
+      return { ok: true, message: `Arquivo JSON de cookies salvo no perfil "${profile.name}".` };
+    } catch {
+      // Netscape cookies.txt fallback
+      fs.writeFileSync(path.join(profileDir, 'orbit-cookies.txt'), text, 'utf-8');
+      return { ok: true, message: `Cookies Netscape salvos no perfil "${profile.name}".` };
+    }
+  }
+
   public async testCloudConnection(config: CloudSyncConfig): Promise<{ ok: boolean; message: string }> {
     if (config.provider === 's3' || config.provider === 'r2') {
       if (!config.bucket || !config.accessKey || !config.secretKey) {

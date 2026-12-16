@@ -23,6 +23,10 @@ import {
   Eraser,
   CheckSquare,
   X,
+  Chrome,
+  CloudDownload,
+  Cookie,
+  Lock,
 } from 'lucide-react';
 import {
   BrowserProfile,
@@ -53,6 +57,10 @@ interface ProfilesViewProps {
   onOpenFolder: (profile: BrowserProfile) => void;
   onClearCache: (profile: BrowserProfile) => void;
   onOpenVault: (profile: BrowserProfile) => void;
+  onOpenImportChrome: () => void;
+  onPullCloudSession: (profile: BrowserProfile) => void;
+  onExportCookies: (profile: BrowserProfile) => void;
+  onImportCookies: (profile: BrowserProfile) => void;
   onBulkAction: (
     action: 'launch' | 'stop' | 'backup' | 'clear_cache' | 'delete',
     selectedIds: string[]
@@ -80,6 +88,10 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
   onOpenFolder,
   onClearCache,
   onOpenVault,
+  onOpenImportChrome,
+  onPullCloudSession,
+  onExportCookies,
+  onImportCookies,
   onBulkAction,
 }) => {
   const [search, setSearch] = useState('');
@@ -200,6 +212,19 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
               <span>Backup do Projeto</span>
             </button>
           )}
+
+          <button
+            onClick={onOpenImportChrome}
+            disabled={projects.length === 0}
+            className={`flex items-center gap-2 px-4 py-2 rounded-full text-[13px] font-medium border cursor-pointer transition-colors disabled:opacity-50 ${
+              dark
+                ? 'border-[#3C4043] hover:bg-[#282A2C] text-[#E3E3E3]'
+                : 'border-[#D2D6DC] bg-white hover:bg-[#F0F4F9] text-[#1F1F1F]'
+            }`}
+          >
+            <Chrome className="w-4 h-4 text-[#0B57D0]" />
+            <span>Importar do Chrome</span>
+          </button>
 
           <button
             onClick={() => onImportBackup(activeProject?.id || projects[0]?.id || '')}
@@ -458,6 +483,36 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
                             <button
                               onClick={() => {
                                 setOpenMenuId(null);
+                                onPullCloudSession(profile);
+                              }}
+                              className="w-full px-3.5 py-2 text-left text-[13px] flex items-center gap-2.5 hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                            >
+                              <CloudDownload className="w-4 h-4 opacity-70" />
+                              Baixar Sessão da Nuvem
+                            </button>
+                            <button
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                onExportCookies(profile);
+                              }}
+                              className="w-full px-3.5 py-2 text-left text-[13px] flex items-center gap-2.5 hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                            >
+                              <Cookie className="w-4 h-4 opacity-70" />
+                              Exportar Cookies (JSON)
+                            </button>
+                            <button
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                onImportCookies(profile);
+                              }}
+                              className="w-full px-3.5 py-2 text-left text-[13px] flex items-center gap-2.5 hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                            >
+                              <Upload className="w-4 h-4 opacity-70" />
+                              Importar Cookies (JSON/TXT)
+                            </button>
+                            <button
+                              onClick={() => {
+                                setOpenMenuId(null);
                                 onClearCache(profile);
                               }}
                               className="w-full px-3.5 py-2 text-left text-[13px] flex items-center gap-2.5 hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
@@ -503,6 +558,14 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
 
                     {/* Metadata Pills */}
                     <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
+                      {profile.activeLockEmail && !isRunning && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-[#FEF7E0] text-[#B06000]">
+                          <Lock className="w-3 h-3" />
+                          Em uso: {profile.activeLockEmail}
+                          {profile.activeLockMachine ? ` (${profile.activeLockMachine})` : ''}
+                        </span>
+                      )}
+
                       {project && (
                         <span
                           className={`inline-flex items-center gap-1.5 text-[11.5px] font-medium px-2.5 py-1 rounded-full ${
