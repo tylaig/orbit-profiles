@@ -482,11 +482,28 @@ export class DatabaseService {
     this.save();
   }
 
+  private readProfileAvatarDataUrl(profileDir: string): string | undefined {
+    const picPath = path.join(profileDir, 'Default', 'Google Profile Picture.png');
+    try {
+      if (!fs.existsSync(picPath)) return undefined;
+      const stat = fs.statSync(picPath);
+      if (!stat.isFile() || stat.size === 0 || stat.size > 250 * 1024) return undefined;
+      const b64 = fs.readFileSync(picPath).toString('base64');
+      return `data:image/png;base64,${b64}`;
+    } catch {
+      return undefined;
+    }
+  }
+
   public getState(): OrbitDatabase {
-    this.db.profiles = this.db.profiles.map((p) => ({
-      ...p,
-      diskSizeBytes: getDirectorySize(this.getProfileDataDir(p.id)),
-    }));
+    this.db.profiles = this.db.profiles.map((p) => {
+      const dir = this.getProfileDataDir(p.id);
+      return {
+        ...p,
+        avatarDataUrl: p.avatarDataUrl || this.readProfileAvatarDataUrl(dir),
+        diskSizeBytes: getDirectorySize(dir),
+      };
+    });
     return this.db;
   }
 

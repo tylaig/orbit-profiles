@@ -90,6 +90,7 @@ const SESSION_AND_LOGIN_ITEMS = new Set([
   'Secure Preferences',
   'Sync Data',
   'Account Web Data',
+  'Google Profile Picture.png',
 ]);
 
 export const DEFAULT_CHROME_IMPORT_OPTIONS: ChromeImportOptions = {
@@ -222,6 +223,7 @@ export class ChromeImporter {
                 hosted_domain?: string;
                 is_managed?: number | boolean;
                 enterprise_label?: string;
+                gaia_picture_file_name?: string;
               }
             >;
           };
@@ -232,6 +234,21 @@ export class ChromeImporter {
           if (info.is_ephemeral) continue;
           const profilePath = path.join(root, dirName);
           if (!fs.existsSync(profilePath)) continue;
+
+          // Read Google Profile Picture.png as base64 data URL (if <= 250 KB)
+          let avatarDataUrl: string | undefined;
+          try {
+            const picName = info.gaia_picture_file_name || 'Google Profile Picture.png';
+            const picPath = path.join(profilePath, picName);
+            if (fs.existsSync(picPath)) {
+              const stat = fs.statSync(picPath);
+              if (stat.isFile() && stat.size > 0 && stat.size <= 250 * 1024) {
+                avatarDataUrl = `data:image/png;base64,${fs.readFileSync(picPath).toString('base64')}`;
+              }
+            }
+          } catch {
+            // ignore unreadable avatar
+          }
 
           // Also read Preferences -> sync.ai_subscription_tier & account_info[0].hd if Local State is stale
           let prefTier = Number(info.ai_subscription_tier || 0);
@@ -267,6 +284,7 @@ export class ChromeImporter {
             profilePath,
             displayName: info.name || info.shortcut_name || info.gaia_name || dirName,
             email: info.user_name || '',
+            avatarDataUrl,
             diskSizeBytes: getDirectorySize(profilePath),
             accountType: typeInfo.accountType,
             accountTypeLabel: typeInfo.accountTypeLabel,
@@ -332,6 +350,8 @@ export class ChromeImporter {
             shortcut_name: profileName,
             user_name: accountEmail || '',
             is_using_default_name: false,
+            gaia_picture_file_name: 'Google Profile Picture.png',
+            use_gaia_picture: true,
           },
         },
       },
@@ -399,6 +419,7 @@ export class ChromeImporter {
         ? this.db.updateProfile(existing.id, {
             name: source.displayName || source.profileDirName,
             accountEmail: source.email || existing.accountEmail,
+            avatarDataUrl: source.avatarDataUrl || existing.avatarDataUrl,
             color: colorByType[source.accountType] || existing.color,
             tags,
             browserExecutablePath: existing.browserExecutablePath || matchingBrowser?.path || '',
@@ -407,6 +428,7 @@ export class ChromeImporter {
             projectId: targetProjectId,
             name: source.displayName || source.profileDirName,
             accountEmail: source.email || '',
+            avatarDataUrl: source.avatarDataUrl,
             color: colorByType[source.accountType] || '#1A73E8',
             tags,
             notes: `Importado de ${source.browserName} (${source.profileDirName}) • ${source.accountTypeLabel}.`,

@@ -381,12 +381,20 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
                         />
                         <div className="relative shrink-0">
                           <div
-                            className={`w-11 h-11 rounded-full flex items-center justify-center text-white font-display font-bold text-[14.5px] shadow-sm ${
+                            className={`w-11 h-11 rounded-full overflow-hidden flex items-center justify-center text-white font-display font-bold text-[14.5px] shadow-sm ${
                               isRunning ? 'ring-2 ring-offset-2 ring-[#1E8E3E] pulse-running' : ''
                             }`}
                             style={{ backgroundColor: profile.color || '#1A73E8' }}
                           >
-                            {getInitials(profile.name)}
+                            {profile.avatarDataUrl ? (
+                              <img
+                                src={profile.avatarDataUrl}
+                                alt={profile.name}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              getInitials(profile.name)
+                            )}
                           </div>
                           {isRunning && (
                             <span
@@ -739,12 +747,20 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
                       <td className="py-3 px-3">
                         <div className="flex items-center gap-3">
                           <div
-                            className={`w-9 h-9 rounded-full flex items-center justify-center text-white text-[12px] font-bold shrink-0 ${
+                            className={`w-9 h-9 rounded-full overflow-hidden flex items-center justify-center text-white text-[12px] font-bold shrink-0 ${
                               isRunning ? 'ring-2 ring-offset-2 ring-[#1E8E3E]' : ''
                             }`}
                             style={{ backgroundColor: profile.color }}
                           >
-                            {getInitials(profile.name)}
+                            {profile.avatarDataUrl ? (
+                              <img
+                                src={profile.avatarDataUrl}
+                                alt={profile.name}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              getInitials(profile.name)
+                            )}
                           </div>
                           <div className="min-w-0">
                             <div className="font-semibold flex items-center gap-2">

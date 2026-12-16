@@ -383,7 +383,7 @@ export const ImportChromeModal: React.FC<ImportChromeModalProps> = ({
                       className="w-4 h-4 accent-[#0B57D0] shrink-0"
                     />
                     <div
-                      className="w-9 h-9 rounded-full text-white font-display font-bold text-[12.5px] flex items-center justify-center shrink-0"
+                      className="w-9 h-9 rounded-full overflow-hidden text-white font-display font-bold text-[12.5px] flex items-center justify-center shrink-0"
                       style={{
                         backgroundColor:
                           item.accountType === 'google_ai_ultra'
@@ -397,7 +397,15 @@ export const ImportChromeModal: React.FC<ImportChromeModalProps> = ({
                                   : '#1E8E3E',
                       }}
                     >
-                      {getInitials(item.displayName)}
+                      {item.avatarDataUrl ? (
+                        <img
+                          src={item.avatarDataUrl}
+                          alt={item.displayName}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        getInitials(item.displayName)
+                      )}
                     </div>
                     <div className="min-w-0">
                       <div className="font-semibold text-[13.5px] flex items-center gap-2 flex-wrap">

@@ -303,10 +303,18 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         <div className="px-6 pt-6 pb-4 flex items-center justify-between">
           <div className="flex items-center gap-3.5">
             <div
-              className="w-11 h-11 rounded-full flex items-center justify-center text-white font-display font-bold text-[15px] shadow-sm"
+              className="w-11 h-11 rounded-full overflow-hidden flex items-center justify-center text-white font-display font-bold text-[15px] shadow-sm"
               style={{ backgroundColor: color }}
             >
-              {getInitials(name || 'Novo Perfil')}
+              {editing?.avatarDataUrl ? (
+                <img
+                  src={editing.avatarDataUrl}
+                  alt={name || 'Perfil'}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                getInitials(name || 'Novo Perfil')
+              )}
             </div>
             <div>
               <h2 className="font-display font-semibold text-[18px]">

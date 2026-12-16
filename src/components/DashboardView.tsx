@@ -221,12 +221,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div
-                      className={`w-10 h-10 rounded-full flex items-center justify-center text-white text-[12.5px] font-bold shrink-0 ${
+                      className={`w-10 h-10 rounded-full overflow-hidden flex items-center justify-center text-white text-[12.5px] font-bold shrink-0 ${
                         isRunning ? 'ring-2 ring-offset-2 ring-[#1E8E3E]' : ''
                       }`}
                       style={{ backgroundColor: profile.color }}
                     >
-                      {getInitials(profile.name)}
+                      {profile.avatarDataUrl ? (
+                        <img
+                          src={profile.avatarDataUrl}
+                          alt={profile.name}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        getInitials(profile.name)
+                      )}
                     </div>
                     <div className="min-w-0">
                       <div className="font-semibold text-[13.5px] truncate">{profile.name}</div>

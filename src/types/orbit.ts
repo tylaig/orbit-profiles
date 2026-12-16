@@ -68,6 +68,7 @@ export interface BrowserProfile {
   projectId: string;
   name: string;
   accountEmail?: string;
+  avatarDataUrl?: string;
   color: string;
   tags: string[];
   notes: string;
@@ -213,6 +214,7 @@ export interface DetectedChromeProfile {
   profilePath: string;
   displayName: string;
   email: string;
+  avatarDataUrl?: string;
   diskSizeBytes: number;
   accountType: ChromeAccountType;
   accountTypeLabel: string;
