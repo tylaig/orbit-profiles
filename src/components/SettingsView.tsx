@@ -11,8 +11,16 @@ import {
   RefreshCw,
   ExternalLink,
   AlertTriangle,
+  Download,
+  Trash2,
+  Cpu,
 } from 'lucide-react';
-import { AppSettings, ChromeVersionInfo, UpdateCheckResult } from '../types/orbit';
+import {
+  AppSettings,
+  BrowserDownloadProgress,
+  ChromeVersionInfo,
+  UpdateCheckResult,
+} from '../types/orbit';
 import { LANGUAGE_OPTIONS, TIMEZONE_OPTIONS } from '../lib/format';
 import { getOrbitAPI } from '../lib/api';
 
@@ -22,6 +30,7 @@ interface SettingsViewProps {
   isElectron: boolean;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   onSetAppLock: (enabled: boolean, pin?: string) => Promise<void>;
+  onRefresh: () => Promise<void>;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -30,7 +39,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   isElectron,
   onUpdateSettings,
   onSetAppLock,
+  onRefresh,
 }) => {
+  const api = getOrbitAPI();
   const [chromePath, setChromePath] = useState(settings.chromeExecutablePath);
   const [defaultLanguage, setDefaultLanguage] = useState(settings.defaultLanguage);
   const [defaultTimezone, setDefaultTimezone] = useState(settings.defaultTimezone);
@@ -40,13 +51,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [lockMsg, setLockMsg] = useState<string | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+
   const [chromeInfo, setChromeInfo] = useState<ChromeVersionInfo | null>(null);
   const [checkingChrome, setCheckingChrome] = useState(false);
+  const [rescanning, setRescanning] = useState(false);
+
+  const [downloadingEmbedded, setDownloadingEmbedded] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState<BrowserDownloadProgress | null>(null);
+
+  const hasEmbeddedBrowser = settings.detectedBrowsers.some((b) =>
+    b.name.toLowerCase().includes('embutido')
+  );
+
+  useEffect(() => {
+    setChromePath(settings.chromeExecutablePath);
+  }, [settings.chromeExecutablePath]);
 
   const loadChromeVersion = async () => {
     setCheckingChrome(true);
     try {
-      const info = await getOrbitAPI().getChromeVersionInfo();
+      const info = await api.getChromeVersionInfo();
       setChromeInfo(info);
     } finally {
       setCheckingChrome(false);
@@ -55,20 +79,62 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   useEffect(() => {
     loadChromeVersion();
+    const unsub = api.onBrowserDownloadProgress((p) => {
+      setDownloadProgress(p);
+    });
+    return () => unsub();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleCheckUpdates = async () => {
     setCheckingUpdate(true);
     try {
-      const res = await getOrbitAPI().checkForUpdates();
+      const res = await api.checkForUpdates();
       setUpdateInfo(res);
     } finally {
       setCheckingUpdate(false);
     }
   };
 
+  const handleRescanBrowsers = async () => {
+    setRescanning(true);
+    try {
+      await api.rescanBrowsers();
+      await onRefresh();
+      await loadChromeVersion();
+    } finally {
+      setRescanning(false);
+    }
+  };
+
+  const handleDownloadEmbedded = async () => {
+    setDownloadingEmbedded(true);
+    setDownloadProgress({
+      stage: 'fetching',
+      percent: 2,
+      message: 'Iniciando download do Motor Embutido...',
+    });
+    try {
+      const res = await api.downloadEmbeddedBrowser();
+      if (res.ok && res.executablePath) {
+        setChromePath(res.executablePath);
+        await onRefresh();
+        await loadChromeVersion();
+      }
+    } finally {
+      setDownloadingEmbedded(false);
+    }
+  };
+
+  const handleRemoveEmbedded = async () => {
+    await api.removeEmbeddedBrowser();
+    setDownloadProgress(null);
+    await onRefresh();
+    await loadChromeVersion();
+  };
+
   const handleBrowse = async () => {
-    const picked = await getOrbitAPI().pickChromeExecutable();
+    const picked = await api.pickChromeExecutable();
     if (picked) setChromePath(picked);
   };
 
@@ -79,6 +145,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       defaultLanguage,
       defaultTimezone,
     });
+    await loadChromeVersion();
     setSaved(true);
     setTimeout(() => setSaved(false), 2500);
   };
@@ -110,124 +177,58 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   }`;
 
   return (
-    <div className="flex-1 overflow-y-auto px-7 py-6 space-y-6 max-w-4xl">
+    <div className="flex-1 overflow-y-auto px-7 py-6 space-y-6">
       <div>
         <h1 className="font-display font-semibold text-[22px] tracking-tight">Configurações</h1>
         <p className={`text-[13px] ${dark ? 'text-[#8E918F]' : 'text-[#5F6368]'}`}>
-          Personalize o motor do Google Chrome, segurança local, tema da interface e padrões para novos perfis.
+          Configure o motor de navegador (Chrome, Brave, Edge, Vivaldi ou Motor Embutido), aparência, segurança e atualizações.
         </p>
       </div>
 
-      {/* Appearance Card */}
-      <div className={cardClass}>
-        <h2 className="font-display font-semibold text-[15.5px] mb-3">Aparência</h2>
-        <div className="grid grid-cols-2 gap-3 max-w-md">
-          <button
-            type="button"
-            onClick={() => onUpdateSettings({ theme: 'light' })}
-            className={`flex items-center justify-center gap-2.5 py-3 px-4 rounded-2xl border text-[13.5px] font-medium cursor-pointer transition-colors ${
-              !dark
-                ? 'bg-[#E8F0FE] border-[#0B57D0] text-[#0B57D0]'
-                : 'bg-[#282A2C] border-[#3C4043] text-[#C4C7C5]'
-            }`}
-          >
-            <Sun className="w-4 h-4" />
-            <span>Tema Claro (Google)</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onUpdateSettings({ theme: 'dark' })}
-            className={`flex items-center justify-center gap-2.5 py-3 px-4 rounded-2xl border text-[13.5px] font-medium cursor-pointer transition-colors ${
-              dark
-                ? 'bg-[#004A77] border-[#A8C7FA] text-[#C2E7FF]'
-                : 'bg-[#F8FAFD] border-[#D2D6DC] text-[#444746]'
-            }`}
-          >
-            <Moon className="w-4 h-4" />
-            <span>Tema Escuro</span>
-          </button>
-        </div>
-      </div>
-
-      {/* App Lock Security Card */}
-      <div className={`${cardClass} space-y-4`}>
-        <div className="flex items-center justify-between gap-3">
+      {/* Full-Width Browser Engine & Embedded Downloader Card */}
+      <form onSubmit={handleSave} className={`${cardClass} space-y-5`}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <Lock className="w-5 h-5 text-[#0B57D0]" />
+            <Chrome className="w-5 h-5 text-[#0B57D0]" />
             <div>
-              <h2 className="font-display font-semibold text-[15.5px]">
-                Bloqueio do Aplicativo (PIN / Senha Mestra)
+              <h2 className="font-display font-semibold text-[16px]">
+                Motor do Navegador (Multi-Navegador & Embutido)
               </h2>
               <p className={`text-[12px] ${dark ? 'text-[#8E918F]' : 'text-[#5F6368]'}`}>
-                Exige senha ao abrir o Orbit Profiles para proteger seus perfis, senhas e códigos 2FA.
+                Detecta Chrome, Chromium, Brave, Edge, Vivaldi, Opera, Flatpak/Snap ou usa o Motor Embutido oficial do Orbit.
               </p>
             </div>
           </div>
 
-          {settings.appLockEnabled && (
-            <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold px-3 py-1 rounded-full bg-[#E6F4EA] text-[#1E8E3E]">
-              <ShieldCheck className="w-4 h-4" /> Ativo
-            </span>
-          )}
-        </div>
-
-        <form onSubmit={handleEnableLock} className="flex flex-wrap items-center gap-2.5 max-w-xl">
-          <input
-            type="password"
-            value={pinInput}
-            onChange={(e) => setPinInput(e.target.value)}
-            placeholder={
-              settings.appLockEnabled
-                ? 'Digite um novo PIN para alterar (mín. 4 dígitos)'
-                : 'Defina um PIN ou senha mestra (mín. 4 dígitos)'
-            }
-            className={`${inputClass} flex-1 min-w-[240px]`}
-          />
-          <button
-            type="submit"
-            className="px-5 py-2.5 rounded-full text-[13px] font-semibold bg-[#0B57D0] text-white hover:bg-[#0842A0] cursor-pointer"
-          >
-            {settings.appLockEnabled ? 'Atualizar PIN' : 'Ativar Bloqueio'}
-          </button>
-          {settings.appLockEnabled && (
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
-              onClick={handleDisableLock}
-              className="px-4 py-2.5 rounded-full text-[13px] font-medium text-[#D93025] hover:bg-[#D93025]/10 cursor-pointer"
+              onClick={handleRescanBrowsers}
+              disabled={rescanning}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[12.5px] font-medium border cursor-pointer ${
+                dark ? 'border-[#3C4043] hover:bg-[#282A2C]' : 'border-[#D2D6DC] hover:bg-[#F0F4F9]'
+              }`}
             >
-              Desativar
+              <RefreshCw className={`w-3.5 h-3.5 ${rescanning ? 'animate-spin' : ''}`} />
+              <span>Reescanear Navegadores</span>
             </button>
-          )}
-        </form>
 
-        {lockMsg && <p className="text-[12.5px] font-medium text-[#0B57D0] dark:text-[#A8C7FA]">{lockMsg}</p>}
-      </div>
-
-      {/* Browser Engine Form */}
-      <form onSubmit={handleSave} className={`${cardClass} space-y-4`}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <Chrome className="w-5 h-5 text-[#0B57D0]" />
-            <h2 className="font-display font-semibold text-[15.5px]">
-              Motor do Navegador (Google Chrome / Chromium)
-            </h2>
+            <button
+              type="button"
+              onClick={loadChromeVersion}
+              disabled={checkingChrome}
+              className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#0B57D0] dark:text-[#A8C7FA] hover:underline cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${checkingChrome ? 'animate-spin' : ''}`} />
+              Verificar Versão
+            </button>
           </div>
-
-          <button
-            type="button"
-            onClick={loadChromeVersion}
-            disabled={checkingChrome}
-            className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#0B57D0] dark:text-[#A8C7FA] hover:underline cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${checkingChrome ? 'animate-spin' : ''}`} />
-            Verificar versão do Chrome
-          </button>
         </div>
 
         {/* Live Chrome Version & Update Status */}
         {chromeInfo && (
           <div
-            className={`rounded-2xl border p-3.5 flex flex-wrap items-center justify-between gap-3 ${
+            className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 ${
               chromeInfo.hasUpdate
                 ? dark
                   ? 'bg-amber-500/10 border-amber-500/35'
@@ -238,18 +239,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             }`}
           >
             <div className="space-y-0.5">
-              <div className="flex items-center gap-2 text-[13px] font-semibold">
+              <div className="flex items-center gap-2 text-[13.5px] font-semibold flex-wrap">
                 {chromeInfo.hasUpdate ? (
                   <AlertTriangle className="w-4 h-4 text-[#F29900]" />
                 ) : (
                   <ShieldCheck className="w-4 h-4 text-[#1E8E3E]" />
                 )}
                 <span>
-                  Chrome instalado:{' '}
+                  Motor ativo:{' '}
                   <span className="font-mono">{chromeInfo.installedVersion || 'Não detectado'}</span>
                 </span>
                 {chromeInfo.latestVersion && (
-                  <span className="text-[11.5px] font-normal opacity-80">
+                  <span className="text-[12px] font-normal opacity-80">
                     (Última estável Google: <span className="font-mono">{chromeInfo.latestVersion}</span>)
                   </span>
                 )}
@@ -257,7 +258,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <p className="text-[12px] opacity-75">
                 {chromeInfo.hasUpdate
                   ? chromeInfo.updateHint
-                  : 'Seu Google Chrome está atualizado com a versão mais recente.'}
+                  : 'Seu motor de navegador está atualizado com a versão estável mais recente.'}
               </p>
             </div>
 
@@ -266,20 +267,107 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 href={chromeInfo.downloadUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[12px] font-semibold bg-[#0B57D0] text-white hover:bg-[#0842A0]"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-[12px] font-semibold bg-[#0B57D0] text-white hover:bg-[#0842A0]"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
-                Atualizar Chrome
+                Baixar Chrome Oficial
               </a>
             )}
           </div>
         )}
 
-        {settings.detectedBrowsers.length > 0 && (
-          <div>
-            <label className="block text-[12px] font-medium mb-1.5 opacity-75">
-              Navegadores detectados no seu Linux
-            </label>
+        {/* Embedded Browser Downloader (Zero-Dependency Official Chrome for Testing) */}
+        <div
+          className={`rounded-2xl border p-4 space-y-3 ${
+            dark ? 'bg-[#282A2C]/50 border-[#3C4043]' : 'bg-[#F8FAFD] border-[#E1E5EB]'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-[#E8F0FE] text-[#0B57D0] flex items-center justify-center shrink-0">
+                <Cpu className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="font-display font-semibold text-[14px] flex items-center gap-2">
+                  <span>Motor Embutido Orbit (Google Chrome Oficial)</span>
+                  {hasEmbeddedBrowser && (
+                    <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-[#E6F4EA] text-[#1E8E3E]">
+                      Instalado
+                    </span>
+                  )}
+                </div>
+                <p className="text-[12px] opacity-70">
+                  Baixa um Google Chrome dedicado e independente dentro do Orbit (funciona em qualquer Linux ou Windows mesmo sem Chrome instalado).
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {hasEmbeddedBrowser && !downloadingEmbedded && (
+                <button
+                  type="button"
+                  onClick={handleRemoveEmbedded}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[12px] font-medium text-[#D93025] hover:bg-[#D93025]/10 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Remover
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleDownloadEmbedded}
+                disabled={downloadingEmbedded}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-[12.5px] font-semibold bg-[#0B57D0] text-white hover:bg-[#0842A0] disabled:opacity-50 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>
+                  {downloadingEmbedded
+                    ? 'Baixando...'
+                    : hasEmbeddedBrowser
+                      ? 'Atualizar Motor Embutido'
+                      : 'Baixar Motor Embutido'}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {downloadProgress && (
+            <div className="space-y-1.5 pt-1">
+              <div className="flex items-center justify-between text-[12px]">
+                <span className={downloadProgress.stage === 'error' ? 'text-[#D93025] font-medium' : 'opacity-80'}>
+                  {downloadProgress.message}
+                  {downloadProgress.downloadedMb !== undefined && downloadProgress.totalMb
+                    ? ` (${downloadProgress.downloadedMb} MB / ${downloadProgress.totalMb} MB)`
+                    : ''}
+                </span>
+                <span className="font-mono font-semibold">{downloadProgress.percent}%</span>
+              </div>
+              <div className={`h-2 rounded-full overflow-hidden ${dark ? 'bg-[#1E1F20]' : 'bg-[#DCE4F0]'}`}>
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    downloadProgress.stage === 'error'
+                      ? 'bg-[#D93025]'
+                      : downloadProgress.stage === 'done'
+                        ? 'bg-[#1E8E3E]'
+                        : 'bg-[#0B57D0]'
+                  }`}
+                  style={{ width: `${downloadProgress.percent}%` }}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Detected Browsers Chips */}
+        <div>
+          <label className="block text-[12px] font-medium mb-2 opacity-75">
+            Navegadores detectados neste computador ({settings.detectedBrowsers.length})
+          </label>
+          {settings.detectedBrowsers.length === 0 ? (
+            <p className="text-[12.5px] opacity-65">
+              Nenhum navegador Chromium detectado automaticamente. Clique em <strong>Baixar Motor Embutido</strong> acima ou selecione o executável manualmente abaixo.
+            </p>
+          ) : (
             <div className="flex flex-wrap gap-2">
               {settings.detectedBrowsers.map((b) => (
                 <button
@@ -300,39 +388,40 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </button>
               ))}
             </div>
-          </div>
-        )}
-
-        <div>
-          <label className="block text-[12px] font-medium mb-1.5 opacity-75">
-            Caminho do Executável
-          </label>
-          <div className="flex items-center gap-2">
-            <input
-              type="text"
-              value={chromePath}
-              onChange={(e) => setChromePath(e.target.value)}
-              className={`${inputClass} font-mono text-[12.5px]`}
-            />
-            <button
-              type="button"
-              onClick={handleBrowse}
-              className={`shrink-0 flex items-center gap-2 px-4 py-2.5 rounded-xl border text-[13px] font-medium cursor-pointer ${
-                dark
-                  ? 'border-[#3C4043] hover:bg-[#282A2C]'
-                  : 'border-[#D2D6DC] hover:bg-[#F0F4F9]'
-              }`}
-            >
-              <FolderSearch className="w-4 h-4" />
-              <span>Procurar</span>
-            </button>
-          </div>
+          )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
+        {/* Executable Path & Defaults */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div className="lg:col-span-6">
             <label className="block text-[12px] font-medium mb-1.5 opacity-75">
-              Idioma Padrão de Novos Perfis
+              Caminho do Executável Ativo
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={chromePath}
+                onChange={(e) => setChromePath(e.target.value)}
+                className={`${inputClass} font-mono text-[12.5px]`}
+              />
+              <button
+                type="button"
+                onClick={handleBrowse}
+                className={`shrink-0 flex items-center gap-2 px-4 py-2.5 rounded-xl border text-[13px] font-medium cursor-pointer ${
+                  dark
+                    ? 'border-[#3C4043] hover:bg-[#282A2C]'
+                    : 'border-[#D2D6DC] hover:bg-[#F0F4F9]'
+                }`}
+              >
+                <FolderSearch className="w-4 h-4" />
+                <span>Procurar</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="lg:col-span-3">
+            <label className="block text-[12px] font-medium mb-1.5 opacity-75">
+              Idioma Padrão
             </label>
             <select
               value={defaultLanguage}
@@ -347,7 +436,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </select>
           </div>
 
-          <div>
+          <div className="lg:col-span-3">
             <label className="block text-[12px] font-medium mb-1.5 opacity-75">
               Fuso Horário Padrão
             </label>
@@ -365,7 +454,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
 
-        <div className="pt-2 flex items-center justify-between">
+        <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-[12px] opacity-65">
             <HardDrive className="w-4 h-4" />
             <span className="font-mono">{settings.dataDirectory}</span>
@@ -386,43 +475,139 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <span>Salvo!</span>
               </>
             ) : (
-              <span>Salvar Configurações</span>
+              <span>Salvar Configurações do Motor</span>
             )}
           </button>
         </div>
       </form>
 
-      {/* Auto-Updater Card */}
-      <div className={`${cardClass} flex flex-wrap items-center justify-between gap-4`}>
-        <div>
-          <h2 className="font-display font-semibold text-[15.5px]">Atualizações do Orbit Profiles</h2>
-          <p className={`text-[12.5px] ${dark ? 'text-[#8E918F]' : 'text-[#5F6368]'}`}>
-            {updateInfo?.message || 'Verifique se há novas versões disponíveis nas Releases do GitHub.'}
-          </p>
+      {/* Bottom 2-Column Responsive Grid: Appearance & Updates | App Lock */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="space-y-5">
+          {/* Appearance Card */}
+          <div className={cardClass}>
+            <h2 className="font-display font-semibold text-[15.5px] mb-3">Aparência</h2>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => onUpdateSettings({ theme: 'light' })}
+                className={`flex items-center justify-center gap-2.5 py-3 px-4 rounded-2xl border text-[13.5px] font-medium cursor-pointer transition-colors ${
+                  !dark
+                    ? 'bg-[#E8F0FE] border-[#0B57D0] text-[#0B57D0]'
+                    : 'bg-[#282A2C] border-[#3C4043] text-[#C4C7C5]'
+                }`}
+              >
+                <Sun className="w-4 h-4" />
+                <span>Tema Claro</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onUpdateSettings({ theme: 'dark' })}
+                className={`flex items-center justify-center gap-2.5 py-3 px-4 rounded-2xl border text-[13.5px] font-medium cursor-pointer transition-colors ${
+                  dark
+                    ? 'bg-[#004A77] border-[#A8C7FA] text-[#C2E7FF]'
+                    : 'bg-[#F8FAFD] border-[#D2D6DC] text-[#444746]'
+                }`}
+              >
+                <Moon className="w-4 h-4" />
+                <span>Tema Escuro</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Orbit App Updates Card */}
+          <div className={`${cardClass} flex flex-wrap items-center justify-between gap-4`}>
+            <div>
+              <h2 className="font-display font-semibold text-[15.5px]">Atualizações do Orbit Profiles</h2>
+              <p className={`text-[12.5px] mt-0.5 ${dark ? 'text-[#8E918F]' : 'text-[#5F6368]'}`}>
+                {updateInfo?.message || 'Verifique se há novas versões disponíveis nas Releases.'}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              {updateInfo?.hasUpdate && updateInfo.releaseUrl && (
+                <a
+                  href={updateInfo.releaseUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-[12.5px] font-semibold bg-[#1E8E3E] text-white hover:bg-[#137333]"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Baixar v{updateInfo.latestVersion}
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={handleCheckUpdates}
+                disabled={checkingUpdate}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-[13px] font-medium border cursor-pointer ${
+                  dark ? 'border-[#3C4043] hover:bg-[#282A2C]' : 'border-[#D2D6DC] hover:bg-[#F0F4F9]'
+                }`}
+              >
+                <RefreshCw className={`w-4 h-4 ${checkingUpdate ? 'animate-spin' : ''}`} />
+                <span>Verificar</span>
+              </button>
+            </div>
+          </div>
         </div>
-        <div className="flex items-center gap-2.5">
-          {updateInfo?.hasUpdate && updateInfo.releaseUrl && (
-            <a
-              href={updateInfo.releaseUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-[12.5px] font-semibold bg-[#1E8E3E] text-white hover:bg-[#137333]"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              Baixar v{updateInfo.latestVersion}
-            </a>
+
+        {/* App Lock Security Card */}
+        <div className={`${cardClass} space-y-4 flex flex-col justify-between`}>
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <Lock className="w-5 h-5 text-[#0B57D0]" />
+                <div>
+                  <h2 className="font-display font-semibold text-[15.5px]">
+                    Bloqueio por PIN / Senha Mestra
+                  </h2>
+                  <p className={`text-[12px] ${dark ? 'text-[#8E918F]' : 'text-[#5F6368]'}`}>
+                    Exige senha ao abrir o Orbit Profiles para proteger perfis, senhas e 2FA.
+                  </p>
+                </div>
+              </div>
+
+              {settings.appLockEnabled && (
+                <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold px-3 py-1 rounded-full bg-[#E6F4EA] text-[#1E8E3E] shrink-0">
+                  <ShieldCheck className="w-4 h-4" /> Ativo
+                </span>
+              )}
+            </div>
+
+            <form onSubmit={handleEnableLock} className="space-y-3">
+              <input
+                type="password"
+                value={pinInput}
+                onChange={(e) => setPinInput(e.target.value)}
+                placeholder={
+                  settings.appLockEnabled
+                    ? 'Digite um novo PIN para alterar (mín. 4 dígitos)'
+                    : 'Defina um PIN ou senha mestra (mín. 4 dígitos)'
+                }
+                className={inputClass}
+              />
+              <div className="flex items-center gap-2">
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 rounded-full text-[13px] font-semibold bg-[#0B57D0] text-white hover:bg-[#0842A0] cursor-pointer"
+                >
+                  {settings.appLockEnabled ? 'Atualizar PIN' : 'Ativar Bloqueio'}
+                </button>
+                {settings.appLockEnabled && (
+                  <button
+                    type="button"
+                    onClick={handleDisableLock}
+                    className="px-4 py-2.5 rounded-full text-[13px] font-medium text-[#D93025] hover:bg-[#D93025]/10 cursor-pointer"
+                  >
+                    Desativar
+                  </button>
+                )}
+              </div>
+            </form>
+          </div>
+
+          {lockMsg && (
+            <p className="text-[12.5px] font-medium text-[#0B57D0] dark:text-[#A8C7FA]">{lockMsg}</p>
           )}
-          <button
-            type="button"
-            onClick={handleCheckUpdates}
-            disabled={checkingUpdate}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-[13px] font-medium border cursor-pointer ${
-              dark ? 'border-[#3C4043] hover:bg-[#282A2C]' : 'border-[#D2D6DC] hover:bg-[#F0F4F9]'
-            }`}
-          >
-            <RefreshCw className={`w-4 h-4 ${checkingUpdate ? 'animate-spin' : ''}`} />
-            <span>Verificar Atualizações</span>
-          </button>
         </div>
       </div>
     </div>

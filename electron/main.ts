@@ -431,6 +431,15 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('orbit:get-chrome-version-info', () => browserManager.getChromeVersionInfo());
+  ipcMain.handle('orbit:rescan-browsers', () => dbService.rescanBrowsers());
+  ipcMain.handle('orbit:download-embedded-browser', () =>
+    browserManager.downloadEmbeddedBrowser((progress) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('orbit:browser-download-progress', progress);
+      }
+    })
+  );
+  ipcMain.handle('orbit:remove-embedded-browser', () => browserManager.removeEmbeddedBrowser());
 
   // Settings
   ipcMain.handle('orbit:update-settings', (_e, patch: Partial<AppSettings>) =>

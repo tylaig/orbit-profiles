@@ -11,39 +11,101 @@ import {
   SavedProxy,
 } from '../../src/types/orbit';
 
-export function detectInstalledBrowsers(): Array<{ name: string; path: string }> {
+export function findEmbeddedBrowserExecutable(baseDir?: string): string | null {
+  if (!baseDir) return null;
+  const embRoot = path.join(baseDir, 'embedded-browser');
+  if (!fs.existsSync(embRoot)) return null;
+
+  const candidates = [
+    path.join(embRoot, 'chrome-linux64', 'chrome'),
+    path.join(embRoot, 'chrome-linux-arm64', 'chrome'),
+    path.join(embRoot, 'chrome-win64', 'chrome.exe'),
+    path.join(embRoot, 'chrome-win32', 'chrome.exe'),
+    path.join(embRoot, 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'),
+    path.join(embRoot, 'chrome-mac-x64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'),
+  ];
+
+  for (const c of candidates) {
+    if (fs.existsSync(c)) return c;
+  }
+  return null;
+}
+
+export function detectInstalledBrowsers(baseDir?: string): Array<{ name: string; path: string }> {
   let candidates: Array<{ name: string; path: string }> = [];
+
+  const embedded = findEmbeddedBrowserExecutable(baseDir);
+  if (embedded) {
+    candidates.push({ name: 'Orbit Motor Embutido (Chrome Oficial)', path: embedded });
+  }
 
   if (process.platform === 'win32') {
     const pf = process.env['ProgramFiles'] || 'C:\\Program Files';
     const pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
-    const localAppData = process.env['LOCALAPPDATA'] || '';
-    candidates = [
+    const local = process.env['LOCALAPPDATA'] || '';
+    candidates.push(
       { name: 'Google Chrome', path: path.join(pf, 'Google', 'Chrome', 'Application', 'chrome.exe') },
       { name: 'Google Chrome (x86)', path: path.join(pf86, 'Google', 'Chrome', 'Application', 'chrome.exe') },
-      ...(localAppData
-        ? [{ name: 'Google Chrome (Usuário)', path: path.join(localAppData, 'Google', 'Chrome', 'Application', 'chrome.exe') }]
+      ...(local
+        ? [
+            { name: 'Google Chrome (Usuário)', path: path.join(local, 'Google', 'Chrome', 'Application', 'chrome.exe') },
+            { name: 'Google Chrome Beta', path: path.join(local, 'Google', 'Chrome Beta', 'Application', 'chrome.exe') },
+            { name: 'Google Chrome Canary', path: path.join(local, 'Google', 'Chrome SxS', 'Application', 'chrome.exe') },
+            { name: 'Brave Browser (Usuário)', path: path.join(local, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe') },
+            { name: 'Vivaldi', path: path.join(local, 'Vivaldi', 'Application', 'vivaldi.exe') },
+            { name: 'Opera', path: path.join(local, 'Programs', 'Opera', 'opera.exe') },
+            { name: 'Chromium', path: path.join(local, 'Chromium', 'Application', 'chrome.exe') },
+            { name: 'Thorium', path: path.join(local, 'Thorium', 'Application', 'thorium.exe') },
+          ]
         : []),
       { name: 'Microsoft Edge', path: path.join(pf86, 'Microsoft', 'Edge', 'Application', 'msedge.exe') },
       { name: 'Microsoft Edge (x64)', path: path.join(pf, 'Microsoft', 'Edge', 'Application', 'msedge.exe') },
       { name: 'Brave Browser', path: path.join(pf, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe') },
-    ];
+      { name: 'Vivaldi (Sistema)', path: path.join(pf, 'Vivaldi', 'Application', 'vivaldi.exe') },
+      { name: 'Opera (Sistema)', path: path.join(pf, 'Opera', 'opera.exe') }
+    );
   } else if (process.platform === 'darwin') {
-    candidates = [
+    candidates.push(
       { name: 'Google Chrome', path: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' },
+      { name: 'Google Chrome Beta', path: '/Applications/Google Chrome Beta.app/Contents/MacOS/Google Chrome Beta' },
+      { name: 'Chromium', path: '/Applications/Chromium.app/Contents/MacOS/Chromium' },
       { name: 'Brave Browser', path: '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser' },
       { name: 'Microsoft Edge', path: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge' },
-    ];
+      { name: 'Vivaldi', path: '/Applications/Vivaldi.app/Contents/MacOS/Vivaldi' },
+      { name: 'Opera', path: '/Applications/Opera.app/Contents/MacOS/Opera' }
+    );
   } else {
-    candidates = [
+    const home = process.env.HOME || '';
+    candidates.push(
       { name: 'Google Chrome', path: '/usr/bin/google-chrome-stable' },
-      { name: 'Google Chrome (symlink)', path: '/usr/bin/google-chrome' },
+      { name: 'Google Chrome', path: '/usr/bin/google-chrome' },
+      { name: 'Google Chrome Beta', path: '/usr/bin/google-chrome-beta' },
+      { name: 'Google Chrome Dev', path: '/usr/bin/google-chrome-unstable' },
+      { name: 'Google Chrome (Flatpak)', path: '/var/lib/flatpak/exports/bin/com.google.Chrome' },
+      ...(home
+        ? [
+            { name: 'Google Chrome (Flatpak User)', path: path.join(home, '.local/share/flatpak/exports/bin/com.google.Chrome') },
+            { name: 'Brave (Flatpak User)', path: path.join(home, '.local/share/flatpak/exports/bin/com.brave.Browser') },
+            { name: 'Chromium (Flatpak User)', path: path.join(home, '.local/share/flatpak/exports/bin/org.chromium.Chromium') },
+            { name: 'Edge (Flatpak User)', path: path.join(home, '.local/share/flatpak/exports/bin/com.microsoft.Edge') },
+          ]
+        : []),
       { name: 'Chromium', path: '/usr/bin/chromium' },
       { name: 'Chromium Browser', path: '/usr/bin/chromium-browser' },
       { name: 'Chromium (Snap)', path: '/snap/bin/chromium' },
+      { name: 'Chromium (Flatpak)', path: '/var/lib/flatpak/exports/bin/org.chromium.Chromium' },
       { name: 'Brave Browser', path: '/usr/bin/brave-browser' },
+      { name: 'Brave Browser (Snap)', path: '/snap/bin/brave' },
+      { name: 'Brave Browser (Flatpak)', path: '/var/lib/flatpak/exports/bin/com.brave.Browser' },
       { name: 'Microsoft Edge', path: '/usr/bin/microsoft-edge' },
-    ];
+      { name: 'Microsoft Edge Stable', path: '/usr/bin/microsoft-edge-stable' },
+      { name: 'Microsoft Edge (Flatpak)', path: '/var/lib/flatpak/exports/bin/com.microsoft.Edge' },
+      { name: 'Vivaldi', path: '/usr/bin/vivaldi' },
+      { name: 'Vivaldi Stable', path: '/usr/bin/vivaldi-stable' },
+      { name: 'Opera', path: '/usr/bin/opera' },
+      { name: 'Thorium Browser', path: '/usr/bin/thorium-browser' },
+      { name: 'Ungoogled Chromium', path: '/usr/bin/ungoogled-chromium' }
+    );
   }
 
   const seenReal = new Set<string>();
@@ -139,8 +201,29 @@ export class DatabaseService {
     return this.backupsDir;
   }
 
+  public getBaseDir(): string {
+    return this.baseDir;
+  }
+
+  public getEmbeddedBrowserDir(): string {
+    return path.join(this.baseDir, 'embedded-browser');
+  }
+
+  public rescanBrowsers(): Array<{ name: string; path: string }> {
+    const detected = detectInstalledBrowsers(this.baseDir);
+    this.db.settings.detectedBrowsers = detected;
+    if (
+      (!this.db.settings.chromeExecutablePath || !fs.existsSync(this.db.settings.chromeExecutablePath)) &&
+      detected.length > 0
+    ) {
+      this.db.settings.chromeExecutablePath = detected[0].path;
+    }
+    this.save();
+    return detected;
+  }
+
   private createDefaultDatabase(): OrbitDatabase {
-    const detected = detectInstalledBrowsers();
+    const detected = detectInstalledBrowsers(this.baseDir);
     const now = new Date().toISOString();
 
     const proj1Id = 'proj_' + crypto.randomUUID().slice(0, 8);
@@ -282,7 +365,7 @@ export class DatabaseService {
       if (!Array.isArray(parsed.activityLogs)) parsed.activityLogs = [];
       if (!Array.isArray(parsed.backups)) parsed.backups = [];
       if (!Array.isArray(parsed.proxies)) parsed.proxies = [];
-      parsed.settings.detectedBrowsers = detectInstalledBrowsers();
+      parsed.settings.detectedBrowsers = detectInstalledBrowsers(this.baseDir);
       if (!parsed.settings.chromeExecutablePath && parsed.settings.detectedBrowsers.length > 0) {
         parsed.settings.chromeExecutablePath = parsed.settings.detectedBrowsers[0].path;
       }

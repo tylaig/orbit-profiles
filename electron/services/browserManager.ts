@@ -3,14 +3,16 @@ import path from 'path';
 import net from 'net';
 import http from 'http';
 import { ChildProcess, execFileSync, spawn } from 'child_process';
+import AdmZip from 'adm-zip';
 import {
+  BrowserDownloadProgress,
   BrowserProfile,
   ChromeVersionInfo,
   ProxyConfig,
   ProxyTestResult,
   RunningProfileInfo,
 } from '../../src/types/orbit';
-import { DatabaseService, getDirectorySize } from './database';
+import { DatabaseService, findEmbeddedBrowserExecutable, getDirectorySize } from './database';
 
 interface RunningEntry {
   profileId: string;
@@ -482,5 +484,169 @@ chrome.webRequest.onAuthRequired.addListener(
       updateHint,
       downloadUrl: 'https://www.google.com/chrome/',
     };
+  }
+
+  public async downloadEmbeddedBrowser(
+    onProgress: (p: BrowserDownloadProgress) => void
+  ): Promise<{ ok: boolean; version?: string; executablePath?: string; error?: string }> {
+    try {
+      onProgress({
+        stage: 'fetching',
+        percent: 2,
+        message: 'Consultando última versão oficial do Google Chrome for Testing...',
+      });
+
+      const manifestRes = await fetch(
+        'https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json'
+      );
+      if (!manifestRes.ok) {
+        throw new Error(`Falha ao consultar servidor do Google (HTTP ${manifestRes.status}).`);
+      }
+
+      const manifest = (await manifestRes.json()) as {
+        channels?: {
+          Stable?: {
+            version: string;
+            downloads?: { chrome?: Array<{ platform: string; url: string }> };
+          };
+        };
+      };
+
+      const stable = manifest.channels?.Stable;
+      if (!stable?.downloads?.chrome) {
+        throw new Error('Manifesto oficial do Chrome inválido.');
+      }
+
+      const targetPlatform =
+        process.platform === 'win32'
+          ? process.arch === 'ia32'
+            ? 'win32'
+            : 'win64'
+          : process.platform === 'darwin'
+            ? process.arch === 'arm64'
+              ? 'mac-arm64'
+              : 'mac-x64'
+            : process.arch === 'arm64'
+              ? 'linux-arm64'
+              : 'linux64';
+
+      const entry = stable.downloads.chrome.find((d) => d.platform === targetPlatform);
+      if (!entry) {
+        throw new Error(`Plataforma ${targetPlatform} não encontrada no manifesto oficial.`);
+      }
+
+      const embDir = this.db.getEmbeddedBrowserDir();
+      fs.mkdirSync(embDir, { recursive: true });
+      const tmpZip = path.join(embDir, 'chrome-embedded.zip');
+
+      const dlRes = await fetch(entry.url);
+      if (!dlRes.ok || !dlRes.body) {
+        throw new Error(`Falha no download do motor Chrome (HTTP ${dlRes.status}).`);
+      }
+
+      const totalBytes = Number(dlRes.headers.get('content-length') || 0);
+      const totalMb = totalBytes > 0 ? Number((totalBytes / (1024 * 1024)).toFixed(1)) : undefined;
+
+      const reader = dlRes.body.getReader();
+      const writer = fs.createWriteStream(tmpZip);
+      let downloaded = 0;
+      let lastEmit = 0;
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        writer.write(Buffer.from(value));
+        downloaded += value.byteLength;
+        const now = Date.now();
+        if (now - lastEmit > 250) {
+          lastEmit = now;
+          const pct = totalBytes > 0 ? Math.min(85, Math.round((downloaded / totalBytes) * 85)) : 40;
+          onProgress({
+            stage: 'downloading',
+            percent: pct,
+            downloadedMb: Number((downloaded / (1024 * 1024)).toFixed(1)),
+            totalMb,
+            version: stable.version,
+            message: `Baixando Google Chrome ${stable.version}...`,
+          });
+        }
+      }
+
+      await new Promise<void>((resolve, reject) => {
+        writer.on('finish', resolve);
+        writer.on('error', reject);
+        writer.end();
+      });
+
+      onProgress({
+        stage: 'extracting',
+        percent: 90,
+        version: stable.version,
+        message: 'Extraindo motor embutido...',
+      });
+
+      // Clean old extracted folders before unpacking
+      for (const item of fs.readdirSync(embDir)) {
+        if (item !== 'chrome-embedded.zip') {
+          fs.rmSync(path.join(embDir, item), { recursive: true, force: true });
+        }
+      }
+
+      if (process.platform !== 'win32') {
+        try {
+          execFileSync('unzip', ['-qo', tmpZip, '-d', embDir], { timeout: 120000 });
+        } catch {
+          const zip = new AdmZip(tmpZip);
+          zip.extractAllTo(embDir, true);
+        }
+      } else {
+        const zip = new AdmZip(tmpZip);
+        zip.extractAllTo(embDir, true);
+      }
+
+      try {
+        fs.unlinkSync(tmpZip);
+      } catch {
+        // ignore
+      }
+
+      const exePath = findEmbeddedBrowserExecutable(this.db.getBaseDir());
+      if (!exePath) {
+        throw new Error('Executável não encontrado após extração do motor embutido.');
+      }
+
+      if (process.platform !== 'win32') {
+        try {
+          fs.chmodSync(exePath, 0o755);
+        } catch {
+          // ignore
+        }
+      }
+
+      this.db.updateSettings({ chromeExecutablePath: exePath });
+      this.db.rescanBrowsers();
+
+      onProgress({
+        stage: 'done',
+        percent: 100,
+        version: stable.version,
+        message: `Motor Embutido Chrome ${stable.version} instalado e selecionado!`,
+      });
+
+      return { ok: true, version: stable.version, executablePath: exePath };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erro ao baixar motor embutido.';
+      onProgress({ stage: 'error', percent: 0, message: msg });
+      return { ok: false, error: msg };
+    }
+  }
+
+  public removeEmbeddedBrowser(): { ok: boolean } {
+    const embDir = this.db.getEmbeddedBrowserDir();
+    if (fs.existsSync(embDir)) {
+      fs.rmSync(embDir, { recursive: true, force: true });
+    }
+    this.db.rescanBrowsers();
+    return { ok: true };
   }
 }

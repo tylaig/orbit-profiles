@@ -594,6 +594,9 @@ export const App: React.FC = () => {
             isElectron={isElectron}
             onUpdateSettings={handleUpdateSettings}
             onSetAppLock={handleSetAppLock}
+            onRefresh={async () => {
+              await refreshState();
+            }}
           />
         )}
       </main>

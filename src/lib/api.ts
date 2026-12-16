@@ -438,6 +438,10 @@ function createWebFallbackAPI(): OrbitAPI {
       updateHint: 'sudo dnf upgrade google-chrome-stable',
       downloadUrl: 'https://www.google.com/chrome/',
     }),
+    rescanBrowsers: async () => db.settings.detectedBrowsers,
+    downloadEmbeddedBrowser: async () => ({ ok: false, error: 'Disponível no app Desktop.' }),
+    removeEmbeddedBrowser: async () => ({ ok: true }),
+    onBrowserDownloadProgress: () => () => {},
 
     updateSettings: async (patch: Partial<AppSettings>) => {
       db.settings = {

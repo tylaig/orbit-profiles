@@ -248,6 +248,15 @@ export interface ChromeVersionInfo {
   downloadUrl: string;
 }
 
+export interface BrowserDownloadProgress {
+  stage: 'fetching' | 'downloading' | 'extracting' | 'done' | 'error';
+  percent: number;
+  downloadedMb?: number;
+  totalMb?: number;
+  version?: string;
+  message?: string;
+}
+
 export interface OrbitAPI {
   // Initial load & DB
   getState: () => Promise<{
@@ -327,6 +336,12 @@ export interface OrbitAPI {
   importProfileCookies: (profileId: string) => Promise<{ ok: boolean; message: string }>;
   checkForUpdates: () => Promise<UpdateCheckResult>;
   getChromeVersionInfo: () => Promise<ChromeVersionInfo>;
+
+  // Multi-Browser & Embedded Engine
+  rescanBrowsers: () => Promise<Array<{ name: string; path: string }>>;
+  downloadEmbeddedBrowser: () => Promise<{ ok: boolean; version?: string; executablePath?: string; error?: string }>;
+  removeEmbeddedBrowser: () => Promise<{ ok: boolean }>;
+  onBrowserDownloadProgress: (callback: (progress: BrowserDownloadProgress) => void) => () => void;
 
   // Settings
   updateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>;

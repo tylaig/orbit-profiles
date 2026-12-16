@@ -119,6 +119,19 @@ const api: OrbitAPI = {
   checkForUpdates: () => ipcRenderer.invoke('orbit:check-for-updates'),
   getChromeVersionInfo: () => ipcRenderer.invoke('orbit:get-chrome-version-info'),
 
+  // Multi-Browser & Embedded Engine
+  rescanBrowsers: () => ipcRenderer.invoke('orbit:rescan-browsers'),
+  downloadEmbeddedBrowser: () => ipcRenderer.invoke('orbit:download-embedded-browser'),
+  removeEmbeddedBrowser: () => ipcRenderer.invoke('orbit:remove-embedded-browser'),
+  onBrowserDownloadProgress: (callback) => {
+    const listener = (_e: Electron.IpcRendererEvent, progress: Parameters<typeof callback>[0]) =>
+      callback(progress);
+    ipcRenderer.on('orbit:browser-download-progress', listener);
+    return () => {
+      ipcRenderer.removeListener('orbit:browser-download-progress', listener);
+    };
+  },
+
   // Settings
   updateSettings: (patch: Partial<AppSettings>) =>
     ipcRenderer.invoke('orbit:update-settings', patch),
