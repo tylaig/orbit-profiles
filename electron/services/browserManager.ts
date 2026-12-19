@@ -259,13 +259,17 @@ chrome.webRequest.onAuthRequired.addListener(
     return extDir;
   }
 
-  private ensureFingerprintExtension(profileDir: string, fp?: ProfileFingerprint): string | null {
+  private ensureFingerprintExtension(
+    profileDir: string,
+    fp?: ProfileFingerprint,
+    extra?: { language?: string; geo?: { lat: number; lon: number } }
+  ): string | null {
     if (!fp || !fp.enabled) return null;
     const extDir = path.join(profileDir, '.orbit-fingerprint');
     fs.mkdirSync(extDir, { recursive: true });
 
     const manifest = {
-      version: '1.0.0',
+      version: '1.1.0',
       manifest_version: 3,
       name: 'Orbit Identity Guard',
       content_scripts: [
@@ -279,20 +283,107 @@ chrome.webRequest.onAuthRequired.addListener(
       ],
     };
 
+    const lang = extra?.language || 'pt-BR';
+    const baseLang = lang.split('-')[0];
+    const languages = Array.from(new Set([lang, baseLang, 'en-US', 'en']));
+    const geoJson = extra?.geo ? JSON.stringify(extra.geo) : 'null';
+
     const injectJs = `
 (function () {
   const cfg = ${JSON.stringify(fp)};
+  const langs = ${JSON.stringify(languages)};
+  const geo = ${geoJson};
+
+  // Mask patched functions so Function.prototype.toString() reports [native code]
+  const origToString = Function.prototype.toString;
+  const nativeMap = new WeakMap();
+  const markNative = (fn, name) => {
+    nativeMap.set(fn, 'function ' + name + '() { [native code] }');
+    return fn;
+  };
+  const patchedToString = function toString() {
+    if (nativeMap.has(this)) return nativeMap.get(this);
+    return origToString.apply(this, arguments);
+  };
+  nativeMap.set(patchedToString, 'function toString() { [native code] }');
+  try {
+    Object.defineProperty(Function.prototype, 'toString', {
+      value: patchedToString,
+      writable: true,
+      configurable: true,
+    });
+  } catch {}
+
   const define = (obj, prop, value) => {
     try {
-      Object.defineProperty(obj, prop, { get: () => value, configurable: true });
+      const getter = markNative(function () { return value; }, 'get ' + prop);
+      Object.defineProperty(obj, prop, { get: getter, configurable: true });
     } catch {}
   };
+
+  // Hide webdriver flag
+  define(Navigator.prototype, 'webdriver', false);
 
   // Navigator & Screen
   if (cfg.platform) define(Navigator.prototype, 'platform', cfg.platform);
   if (cfg.hardwareConcurrency) define(Navigator.prototype, 'hardwareConcurrency', Number(cfg.hardwareConcurrency));
   if (cfg.deviceMemory) define(Navigator.prototype, 'deviceMemory', Number(cfg.deviceMemory));
   if (cfg.doNotTrack && cfg.doNotTrack !== 'unset') define(Navigator.prototype, 'doNotTrack', cfg.doNotTrack);
+  if (Array.isArray(langs) && langs.length > 0) {
+    define(Navigator.prototype, 'language', langs[0]);
+    define(Navigator.prototype, 'languages', Object.freeze(langs.slice()));
+  }
+
+  // Client Hints (navigator.userAgentData) aligned with OS
+  try {
+    if (navigator.userAgentData && cfg.os) {
+      const origUad = navigator.userAgentData;
+      const uaPlatform = cfg.os === 'macOS' ? 'macOS' : cfg.os === 'Windows' ? 'Windows' : 'Linux';
+      const origGetHigh = origUad.getHighEntropyValues?.bind(origUad);
+      const patchedGetHigh = markNative(function getHighEntropyValues(hints) {
+        return (origGetHigh ? origGetHigh(hints) : Promise.resolve({})).then((res) => ({
+          ...res,
+          platform: uaPlatform,
+          platformVersion: cfg.os === 'Windows' ? '15.0.0' : cfg.os === 'macOS' ? '14.6.0' : '6.8.0',
+          architecture: 'x86',
+          bitness: '64',
+        }));
+      }, 'getHighEntropyValues');
+      const uadProxy = {
+        brands: origUad.brands,
+        mobile: false,
+        platform: uaPlatform,
+        getHighEntropyValues: patchedGetHigh,
+        toJSON: markNative(function toJSON() {
+          return { brands: origUad.brands, mobile: false, platform: uaPlatform };
+        }, 'toJSON'),
+      };
+      define(Navigator.prototype, 'userAgentData', uadProxy);
+    }
+  } catch {}
+
+  // Coherent Geolocation from Proxy Country
+  if (geo && navigator.geolocation && navigator.geolocation.getCurrentPosition) {
+    const fakePos = {
+      coords: {
+        latitude: geo.lat,
+        longitude: geo.lon,
+        accuracy: 42,
+        altitude: null,
+        altitudeAccuracy: null,
+        heading: null,
+        speed: null,
+      },
+      timestamp: Date.now(),
+    };
+    navigator.geolocation.getCurrentPosition = markNative(function getCurrentPosition(success) {
+      if (typeof success === 'function') setTimeout(() => success(fakePos), 15);
+    }, 'getCurrentPosition');
+    navigator.geolocation.watchPosition = markNative(function watchPosition(success) {
+      if (typeof success === 'function') setTimeout(() => success(fakePos), 15);
+      return 1;
+    }, 'watchPosition');
+  }
 
   if (cfg.screenWidth && cfg.screenHeight) {
     define(Screen.prototype, 'width', Number(cfg.screenWidth));
@@ -308,11 +399,11 @@ chrome.webRequest.onAuthRequired.addListener(
   const patchWebGL = (Proto) => {
     if (!Proto || !Proto.prototype) return;
     const orig = Proto.prototype.getParameter;
-    Proto.prototype.getParameter = function (param) {
+    Proto.prototype.getParameter = markNative(function getParameter(param) {
       if (param === 37445 && cfg.webglVendor) return cfg.webglVendor;
       if (param === 37446 && cfg.webglRenderer) return cfg.webglRenderer;
       return orig.apply(this, arguments);
-    };
+    }, 'getParameter');
   };
   patchWebGL(window.WebGLRenderingContext);
   patchWebGL(window.WebGL2RenderingContext);
@@ -323,7 +414,7 @@ chrome.webRequest.onAuthRequired.addListener(
   // Canvas Fingerprint Noise (deterministic)
   if (cfg.canvasNoise === 'noise') {
     const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
-    HTMLCanvasElement.prototype.toDataURL = function () {
+    HTMLCanvasElement.prototype.toDataURL = markNative(function toDataURL() {
       try {
         const ctx = this.getContext('2d');
         if (ctx && this.width > 0 && this.height > 0 && this.width <= 1024 && this.height <= 1024) {
@@ -335,20 +426,20 @@ chrome.webRequest.onAuthRequired.addListener(
         }
       } catch {}
       return origToDataURL.apply(this, arguments);
-    };
+    }, 'toDataURL');
   }
 
   // AudioContext Fingerprint Noise (deterministic)
   if (cfg.audioNoise === 'noise' && window.AudioBuffer && AudioBuffer.prototype.getChannelData) {
     const origGetChannelData = AudioBuffer.prototype.getChannelData;
     const delta = ((Number(cfg.seed) || 12345) % 100) * 1e-7;
-    AudioBuffer.prototype.getChannelData = function () {
+    AudioBuffer.prototype.getChannelData = markNative(function getChannelData() {
       const data = origGetChannelData.apply(this, arguments);
       if (data && data.length > 0) {
         data[0] = data[0] + delta;
       }
       return data;
-    };
+    }, 'getChannelData');
   }
 })();
 `;
@@ -534,8 +625,25 @@ chrome.webRequest.onAuthRequired.addListener(
     }
 
     // Collect extensions: project extensions + optional fingerprint guard + optional proxy auth extension
+    const geoFromCountry = (country?: string): { lat: number; lon: number } | undefined => {
+      if (!country) return undefined;
+      const c = country.toLowerCase();
+      if (c.includes('brazil') || c.includes('brasil') || c === 'br') return { lat: -23.5505, lon: -46.6333 };
+      if (c.includes('portugal') || c === 'pt') return { lat: 38.7223, lon: -9.1393 };
+      if (c.includes('united states') || c === 'us') return { lat: 40.7128, lon: -74.006 };
+      if (c.includes('united kingdom') || c === 'gb' || c === 'uk') return { lat: 51.5072, lon: -0.1276 };
+      if (c.includes('canada') || c === 'ca') return { lat: 43.6532, lon: -79.3832 };
+      if (c.includes('germany') || c === 'de') return { lat: 52.52, lon: 13.405 };
+      if (c.includes('france') || c === 'fr') return { lat: 48.8566, lon: 2.3522 };
+      if (c.includes('spain') || c === 'es') return { lat: 40.4168, lon: -3.7038 };
+      if (c.includes('netherlands') || c === 'nl') return { lat: 52.3676, lon: 4.9041 };
+      return undefined;
+    };
     const extensionDirs: string[] = [];
-    const fpExtDir = this.ensureFingerprintExtension(profileDir, profile.fingerprint);
+    const fpExtDir = this.ensureFingerprintExtension(profileDir, profile.fingerprint, {
+      language: effectiveLang,
+      geo: useAutoGeo ? geoFromCountry(savedProxy?.country) : undefined,
+    });
     if (fpExtDir) {
       extensionDirs.push(fpExtDir);
     }

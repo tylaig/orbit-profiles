@@ -61,7 +61,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
   const [portInput, setPortInput] = useState(String(settings.localApiPort || 30325));
   const [enabled, setEnabled] = useState(settings.localApiEnabled !== false);
   const [restarting, setRestarting] = useState(false);
-  const [snippetTab, setSnippetTab] = useState<'playwright' | 'puppeteer' | 'curl'>('playwright');
+  const [snippetTab, setSnippetTab] = useState<'playwright' | 'puppeteer' | 'curl' | 'mcp'>('playwright');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   // Cookie Robot
@@ -222,6 +222,18 @@ curl -X POST -H "X-Orbit-Token: ${apiStatus.token}" \\
 # Parar perfil
 curl -X POST -H "X-Orbit-Token: ${apiStatus.token}" \\
   ${apiStatus.url}/api/v1/profiles/${sampleProfileId}/stop`,
+    mcp: `{
+  "mcpServers": {
+    "orbit-profiles": {
+      "command": "node",
+      "args": ["<caminho>/orbit-profiles/mcp/orbit-mcp.mjs"],
+      "env": {
+        "ORBIT_API_URL": "${apiStatus.url}",
+        "ORBIT_API_TOKEN": "${apiStatus.token}"
+      }
+    }
+  }
+}`,
   };
 
   const cardClass = `rounded-[24px] border p-5 ${
@@ -359,7 +371,7 @@ curl -X POST -H "X-Orbit-Token: ${apiStatus.token}" \\
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
-              {(['playwright', 'puppeteer', 'curl'] as const).map((t) => (
+              {(['playwright', 'puppeteer', 'curl', 'mcp'] as const).map((t) => (
                 <button
                   key={t}
                   onClick={() => setSnippetTab(t)}
@@ -371,7 +383,7 @@ curl -X POST -H "X-Orbit-Token: ${apiStatus.token}" \\
                       : 'opacity-70 hover:opacity-100'
                   }`}
                 >
-                  {t === 'curl' ? 'cURL' : t.charAt(0).toUpperCase() + t.slice(1)}
+                  {t === 'curl' ? 'cURL' : t === 'mcp' ? 'MCP (IA)' : t.charAt(0).toUpperCase() + t.slice(1)}
                 </button>
               ))}
             </div>
