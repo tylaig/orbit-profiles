@@ -245,6 +245,18 @@ function createWebFallbackAPI(): OrbitAPI {
       visitedCount: urls.length,
       message: 'Modo preview: Cookie Robot disponível apenas no aplicativo desktop.',
     }),
+    startWindowSync: async () => ({
+      ok: false,
+      message: 'Sincronizador de janelas disponível apenas no aplicativo desktop.',
+    }),
+    stopWindowSync: async () => ({ ok: true }),
+    broadcastSyncUrl: async () => ({ ok: false, count: 0 }),
+    getWindowSyncStatus: async () => ({ active: false, followerProfileIds: [] }),
+    runRpaFlow: async () => ({
+      ok: false,
+      completedProfiles: 0,
+      message: 'RPA Visual disponível apenas no aplicativo desktop.',
+    }),
     getLocalApiStatus: async () => ({
       running: false,
       port: 30325,

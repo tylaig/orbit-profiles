@@ -7,6 +7,7 @@ import { BackupManager } from './services/backupManager';
 import { SupabaseService } from './services/supabaseService';
 import { ChromeImporter } from './services/chromeImporter';
 import { LocalApiServer } from './services/localApiServer';
+import { RpaSyncService } from './services/rpaSyncService';
 import {
   AppSettings,
   BrowserProfile,
@@ -16,6 +17,7 @@ import {
   Project,
   ProxyConfig,
   RunningProfileInfo,
+  RpaStep,
   SavedProxy,
 } from '../src/types/orbit';
 
@@ -28,6 +30,7 @@ let backupManager: BackupManager;
 let supabaseService: SupabaseService;
 let chromeImporter: ChromeImporter;
 let localApiServer: LocalApiServer;
+let rpaSyncService: RpaSyncService;
 let scheduledBackupTimer: NodeJS.Timeout | null = null;
 let idleCloseTimer: NodeJS.Timeout | null = null;
 
@@ -302,6 +305,19 @@ function registerIpcHandlers(): void {
         }
       }
     }
+  );
+  ipcMain.handle(
+    'orbit:start-window-sync',
+    (_e, masterProfileId: string, followerProfileIds: string[]) =>
+      rpaSyncService.startWindowSync(masterProfileId, followerProfileIds)
+  );
+  ipcMain.handle('orbit:stop-window-sync', () => rpaSyncService.stopWindowSync());
+  ipcMain.handle('orbit:broadcast-sync-url', (_e, url: string) =>
+    rpaSyncService.broadcastSyncUrl(url)
+  );
+  ipcMain.handle('orbit:window-sync-status', () => rpaSyncService.getStatus());
+  ipcMain.handle('orbit:run-rpa-flow', (_e, profileIds: string[], steps: RpaStep[]) =>
+    rpaSyncService.runRpaFlow(profileIds, steps)
   );
   ipcMain.handle('orbit:local-api-status', () => localApiServer.getStatus());
   ipcMain.handle('orbit:local-api-restart', async (_e, enabled: boolean, port: number) => {
@@ -625,6 +641,7 @@ if (!gotTheLock) {
     }
   );
 
+  rpaSyncService = new RpaSyncService(browserManager);
   localApiServer = new LocalApiServer(dbService, browserManager, backupManager, {
     onBeforeStartProfile: async (profileId) => {
       if (!supabaseService.isAuthenticated()) return { ok: true };
@@ -662,6 +679,7 @@ app.on('before-quit', () => {
   isQuitting = true;
   if (scheduledBackupTimer) clearInterval(scheduledBackupTimer);
   if (idleCloseTimer) clearInterval(idleCloseTimer);
+  rpaSyncService?.stopWindowSync();
   localApiServer?.stop();
 });
 

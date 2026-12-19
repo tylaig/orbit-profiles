@@ -7,6 +7,7 @@ import {
   Project,
   ProxyConfig,
   RunningProfileInfo,
+  RpaStep,
   SavedProxy,
 } from '../src/types/orbit';
 
@@ -37,6 +38,13 @@ const api: OrbitAPI = {
   stopProfile: (id: string) => ipcRenderer.invoke('orbit:stop-profile', id),
   runCookieRobot: (profileId: string, urls: string[], staySecondsPerSite: number) =>
     ipcRenderer.invoke('orbit:run-cookie-robot', profileId, urls, staySecondsPerSite),
+  startWindowSync: (masterProfileId: string, followerProfileIds: string[]) =>
+    ipcRenderer.invoke('orbit:start-window-sync', masterProfileId, followerProfileIds),
+  stopWindowSync: () => ipcRenderer.invoke('orbit:stop-window-sync'),
+  broadcastSyncUrl: (url: string) => ipcRenderer.invoke('orbit:broadcast-sync-url', url),
+  getWindowSyncStatus: () => ipcRenderer.invoke('orbit:window-sync-status'),
+  runRpaFlow: (profileIds: string[], steps: RpaStep[]) =>
+    ipcRenderer.invoke('orbit:run-rpa-flow', profileIds, steps),
   getLocalApiStatus: () => ipcRenderer.invoke('orbit:local-api-status'),
   restartLocalApi: (enabled: boolean, port: number) =>
     ipcRenderer.invoke('orbit:local-api-restart', enabled, port),

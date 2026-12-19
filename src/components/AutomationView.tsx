@@ -10,8 +10,14 @@ import {
   RefreshCw,
   ShieldCheck,
   Cookie,
+  MonitorSmartphone,
+  Square,
+  Plus,
+  Trash2,
+  Workflow,
+  Send,
 } from 'lucide-react';
-import { AppSettings, BrowserProfile } from '../types/orbit';
+import { AppSettings, BrowserProfile, RpaStep, RpaStepType, SyncSessionStatus } from '../types/orbit';
 import { getOrbitAPI } from '../lib/api';
 import { formatRelativeDate } from '../lib/format';
 import { NativeSelect } from './NativeSelect';
@@ -66,6 +72,28 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
   // Scheduled backup & idle close
   const [backupHours, setBackupHours] = useState(String(settings.scheduledBackupHours || 0));
   const [idleMinutes, setIdleMinutes] = useState(String(settings.autoCloseIdleMinutes || 0));
+
+  // Window Synchronizer (Mirror)
+  const [masterId, setMasterId] = useState(profiles[0]?.id || '');
+  const [followerIds, setFollowerIds] = useState<Set<string>>(new Set());
+  const [syncStatus, setSyncStatus] = useState<SyncSessionStatus>({ active: false, followerProfileIds: [] });
+  const [startingSync, setStartingSync] = useState(false);
+  const [broadcastUrl, setBroadcastUrl] = useState('https://www.google.com');
+
+  // Visual RPA Builder
+  const [rpaProfileIds, setRpaProfileIds] = useState<Set<string>>(
+    new Set(profiles[0]?.id ? [profiles[0].id] : [])
+  );
+  const [rpaSteps, setRpaSteps] = useState<RpaStep[]>([
+    { id: 'step_1', type: 'goto', value: 'https://www.google.com' },
+    { id: 'step_2', type: 'wait', value: '3' },
+    { id: 'step_3', type: 'scroll', value: '450' },
+  ]);
+  const [runningRpa, setRunningRpa] = useState(false);
+
+  useEffect(() => {
+    api.getWindowSyncStatus().then(setSyncStatus).catch(() => {});
+  }, [api]);
 
   useEffect(() => {
     api.getLocalApiStatus().then((st) => {
@@ -495,6 +523,326 @@ curl -X POST -H "X-Orbit-Token: ${apiStatus.token}" \\
               </p>
             </div>
           </div>
+        </div>
+      </div>
+      {/* Window Synchronizer (Mirror) & Visual RPA Builder */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        {/* Window Synchronizer */}
+        <div className={`${cardClass} space-y-4`}>
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-[#F3E8FD] text-[#7627BB] flex items-center justify-center">
+                <MonitorSmartphone className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="font-display font-semibold text-[16px] flex items-center gap-2">
+                  Sincronizador de Janelas
+                  {syncStatus.active && (
+                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#E6F4EA] text-[#137333]">
+                      Espelhando
+                    </span>
+                  )}
+                </h2>
+                <p className={`text-[12.5px] ${dark ? 'text-[#8E918F]' : 'text-[#5F6368]'}`}>
+                  Cliques, digitação, rolagem e navegação da janela Mestre se repetem nos Seguidores.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[12px] font-medium mb-1 opacity-80">
+              Perfil Mestre (janela principal)
+            </label>
+            <NativeSelect
+              dark={dark}
+              value={masterId}
+              onChange={(val) => {
+                setMasterId(val);
+                setFollowerIds((prev) => {
+                  const next = new Set(prev);
+                  next.delete(val);
+                  return next;
+                });
+              }}
+              options={profiles.map((p) => ({
+                value: p.id,
+                label: p.name,
+                sublabel: p.accountEmail || undefined,
+                dotColor: p.color,
+              }))}
+            />
+          </div>
+
+          <div>
+            <label className="block text-[12px] font-medium mb-1.5 opacity-80">
+              Perfis Seguidores ({followerIds.size} selecionado{followerIds.size === 1 ? '' : 's'})
+            </label>
+            <div className="max-h-[140px] overflow-y-auto flex flex-wrap gap-1.5 p-2 rounded-xl border border-current/10">
+              {profiles
+                .filter((p) => p.id !== masterId)
+                .map((p) => {
+                  const active = followerIds.has(p.id);
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() =>
+                        setFollowerIds((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(p.id)) next.delete(p.id);
+                          else next.add(p.id);
+                          return next;
+                        })
+                      }
+                      className={`px-3 py-1 rounded-full text-[12px] font-medium border cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-[#D3E3FD] border-[#0B57D0] text-[#041E49]'
+                          : dark
+                            ? 'border-[#3C4043] text-[#C4C7C5] hover:bg-[#282A2C]'
+                            : 'border-[#D2D6DC] text-[#444746] hover:bg-[#F0F4F9]'
+                      }`}
+                    >
+                      {p.name}
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+
+          {syncStatus.active && (
+            <div className="flex items-center gap-2">
+              <input
+                type="url"
+                value={broadcastUrl}
+                onChange={(e) => setBroadcastUrl(e.target.value)}
+                placeholder="https://..."
+                className={`${inputClass} font-mono text-[12px]`}
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  const r = await api.broadcastSyncUrl(broadcastUrl);
+                  onToast(
+                    r.ok ? 'success' : 'error',
+                    r.ok ? `URL aberta em ${r.count} janela(s) sincronizada(s)!` : 'Informe uma URL válida (https://...).'
+                  );
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full text-[12.5px] font-semibold bg-[#E8F0FE] text-[#0B57D0] hover:bg-[#D3E3FD] cursor-pointer shrink-0"
+              >
+                <Send className="w-3.5 h-3.5" />
+                Enviar URL
+              </button>
+            </div>
+          )}
+
+          <div className="flex items-center gap-2">
+            {syncStatus.active ? (
+              <button
+                type="button"
+                onClick={async () => {
+                  await api.stopWindowSync();
+                  setSyncStatus({ active: false, followerProfileIds: [] });
+                  onToast('success', 'Sincronizador de janelas encerrado.');
+                }}
+                className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full text-[13px] font-semibold bg-[#FCE8E6] text-[#C5221F] hover:bg-[#FAD2CF] cursor-pointer"
+              >
+                <Square className="w-4 h-4 fill-current" />
+                Parar Sincronizador
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={startingSync || !masterId || followerIds.size === 0}
+                onClick={async () => {
+                  setStartingSync(true);
+                  try {
+                    const res = await api.startWindowSync(masterId, Array.from(followerIds));
+                    const st = await api.getWindowSyncStatus();
+                    setSyncStatus(st);
+                    onToast(res.ok ? 'success' : 'error', res.message);
+                  } finally {
+                    setStartingSync(false);
+                  }
+                }}
+                className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full text-[13px] font-semibold bg-[#0B57D0] text-white hover:bg-[#0842A0] disabled:opacity-50 cursor-pointer"
+              >
+                {startingSync ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4 fill-current" />}
+                <span>Iniciar Sincronizador ({followerIds.size + 1} janelas)</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Visual RPA Builder */}
+        <div className={`${cardClass} space-y-4`}>
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-[#E8F0FE] text-[#0B57D0] flex items-center justify-center">
+                <Workflow className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="font-display font-semibold text-[16px]">
+                  Construtor RPA Visual (Sem Código)
+                </h2>
+                <p className={`text-[12.5px] ${dark ? 'text-[#8E918F]' : 'text-[#5F6368]'}`}>
+                  Monte sequências de ações e execute automaticamente em vários perfis via CDP.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                setRpaSteps((prev) => [
+                  ...prev,
+                  { id: 'step_' + Math.random().toString(36).slice(2, 7), type: 'wait', value: '3' },
+                ])
+              }
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-semibold bg-[#E8F0FE] text-[#0B57D0] hover:bg-[#D3E3FD] cursor-pointer shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Passo
+            </button>
+          </div>
+
+          <div className="space-y-2 max-h-[210px] overflow-y-auto pr-1">
+            {rpaSteps.map((step, idx) => (
+              <div
+                key={step.id}
+                className={`flex flex-wrap items-center gap-2 p-2.5 rounded-2xl border ${
+                  dark ? 'bg-[#282A2C]/50 border-[#3C4043]' : 'bg-[#F8FAFD] border-[#E1E5EB]'
+                }`}
+              >
+                <span className="text-[11px] font-mono font-bold opacity-60 w-5 text-center">
+                  #{idx + 1}
+                </span>
+                <NativeSelect
+                  dark={dark}
+                  pill
+                  value={step.type}
+                  onChange={(val) =>
+                    setRpaSteps((prev) =>
+                      prev.map((s) => (s.id === step.id ? { ...s, type: val as RpaStepType } : s))
+                    )
+                  }
+                  className="w-[140px]"
+                  options={[
+                    { value: 'goto', label: 'Abrir URL' },
+                    { value: 'wait', label: 'Esperar (seg)' },
+                    { value: 'click', label: 'Clicar (CSS)' },
+                    { value: 'type', label: 'Digitar texto' },
+                    { value: 'scroll', label: 'Rolar (px)' },
+                  ]}
+                />
+                {(step.type === 'click' || step.type === 'type') && (
+                  <input
+                    type="text"
+                    value={step.selector || ''}
+                    onChange={(e) =>
+                      setRpaSteps((prev) =>
+                        prev.map((s) => (s.id === step.id ? { ...s, selector: e.target.value } : s))
+                      )
+                    }
+                    placeholder="Seletor CSS (ex: #email)"
+                    className={`flex-1 min-w-[120px] px-3 py-1.5 rounded-xl text-[12px] font-mono border outline-none ${
+                      dark ? 'bg-[#1E1F20] border-[#3C4043]' : 'bg-white border-[#D2D6DC]'
+                    }`}
+                  />
+                )}
+                {step.type !== 'click' && (
+                  <input
+                    type="text"
+                    value={step.value}
+                    onChange={(e) =>
+                      setRpaSteps((prev) =>
+                        prev.map((s) => (s.id === step.id ? { ...s, value: e.target.value } : s))
+                      )
+                    }
+                    placeholder={
+                      step.type === 'goto'
+                        ? 'https://...'
+                        : step.type === 'wait'
+                          ? 'Segundos'
+                          : step.type === 'scroll'
+                            ? 'Pixels (ex: 500)'
+                            : 'Texto a digitar'
+                    }
+                    className={`flex-1 min-w-[120px] px-3 py-1.5 rounded-xl text-[12px] font-mono border outline-none ${
+                      dark ? 'bg-[#1E1F20] border-[#3C4043]' : 'bg-white border-[#D2D6DC]'
+                    }`}
+                  />
+                )}
+                <button
+                  type="button"
+                  onClick={() => setRpaSteps((prev) => prev.filter((s) => s.id !== step.id))}
+                  className="p-1.5 rounded-full text-[#D93025] hover:bg-[#D93025]/10 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <div>
+            <label className="block text-[12px] font-medium mb-1.5 opacity-80">
+              Executar nos perfis ({rpaProfileIds.size} selecionado{rpaProfileIds.size === 1 ? '' : 's'})
+            </label>
+            <div className="max-h-[90px] overflow-y-auto flex flex-wrap gap-1.5 p-2 rounded-xl border border-current/10">
+              {profiles.map((p) => {
+                const active = rpaProfileIds.has(p.id);
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() =>
+                      setRpaProfileIds((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(p.id)) next.delete(p.id);
+                        else next.add(p.id);
+                        return next;
+                      })
+                    }
+                    className={`px-3 py-1 rounded-full text-[12px] font-medium border cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-[#D3E3FD] border-[#0B57D0] text-[#041E49]'
+                        : dark
+                          ? 'border-[#3C4043] text-[#C4C7C5] hover:bg-[#282A2C]'
+                          : 'border-[#D2D6DC] text-[#444746] hover:bg-[#F0F4F9]'
+                    }`}
+                  >
+                    {p.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={runningRpa || rpaProfileIds.size === 0 || rpaSteps.length === 0}
+            onClick={async () => {
+              setRunningRpa(true);
+              try {
+                const res = await api.runRpaFlow(Array.from(rpaProfileIds), rpaSteps);
+                onToast(res.ok ? 'success' : 'error', res.message);
+              } finally {
+                setRunningRpa(false);
+              }
+            }}
+            className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full text-[13px] font-semibold bg-[#0B57D0] text-white hover:bg-[#0842A0] disabled:opacity-50 cursor-pointer"
+          >
+            {runningRpa ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Executando fluxo RPA...</span>
+              </>
+            ) : (
+              <>
+                <Play className="w-4 h-4 fill-current" />
+                <span>Executar RPA ({rpaSteps.length} passos)</span>
+              </>
+            )}
+          </button>
         </div>
       </div>
     </div>

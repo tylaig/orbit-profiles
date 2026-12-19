@@ -444,7 +444,10 @@ chrome.webRequest.onAuthRequired.addListener(
   public async launchProfile(
     profileId: string,
     extraUrls?: string[],
-    opts?: { remoteDebugging?: boolean }
+    opts?: {
+      remoteDebugging?: boolean;
+      windowBounds?: { x: number; y: number; width: number; height: number };
+    }
   ): Promise<{ ok: boolean; pid?: number; debugPort?: number; wsEndpoint?: string; error?: string }> {
     const existing = this.running.get(profileId);
     if (existing) {
@@ -519,7 +522,10 @@ chrome.webRequest.onAuthRequired.addListener(
       args.push('--force-webrtc-ip-handling-policy=disable_non_proxied_udp');
     }
 
-    if (profile.windowSize && /^\d+,\d+$/.test(profile.windowSize.trim())) {
+    if (opts?.windowBounds) {
+      args.push(`--window-position=${opts.windowBounds.x},${opts.windowBounds.y}`);
+      args.push(`--window-size=${opts.windowBounds.width},${opts.windowBounds.height}`);
+    } else if (profile.windowSize && /^\d+,\d+$/.test(profile.windowSize.trim())) {
       args.push(`--window-size=${profile.windowSize.trim()}`);
     }
 

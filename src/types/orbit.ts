@@ -213,6 +213,27 @@ export interface CookieRobotResult {
   message: string;
 }
 
+export type RpaStepType = 'goto' | 'wait' | 'click' | 'type' | 'scroll';
+
+export interface RpaStep {
+  id: string;
+  type: RpaStepType;
+  value: string;
+  selector?: string;
+}
+
+export interface RpaRunResult {
+  ok: boolean;
+  completedProfiles: number;
+  message: string;
+}
+
+export interface SyncSessionStatus {
+  active: boolean;
+  masterProfileId?: string;
+  followerProfileIds: string[];
+}
+
 export interface ProxyTestResult {
   ok: boolean;
   latencyMs?: number;
@@ -345,6 +366,14 @@ export interface OrbitAPI {
     urls: string[],
     staySecondsPerSite: number
   ) => Promise<CookieRobotResult>;
+  startWindowSync: (
+    masterProfileId: string,
+    followerProfileIds: string[]
+  ) => Promise<{ ok: boolean; message: string }>;
+  stopWindowSync: () => Promise<{ ok: boolean }>;
+  broadcastSyncUrl: (url: string) => Promise<{ ok: boolean; count: number }>;
+  getWindowSyncStatus: () => Promise<SyncSessionStatus>;
+  runRpaFlow: (profileIds: string[], steps: RpaStep[]) => Promise<RpaRunResult>;
   getLocalApiStatus: () => Promise<{ running: boolean; port: number; url: string; token: string }>;
   restartLocalApi: (enabled: boolean, port: number) => Promise<{ ok: boolean; running: boolean; port: number; url: string; error?: string }>;
   onRunningChanged: (callback: (running: RunningProfileInfo[]) => void) => () => void;
