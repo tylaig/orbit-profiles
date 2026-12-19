@@ -16,6 +16,7 @@ import {
   Trash2,
   Workflow,
   Send,
+  Sparkles,
 } from 'lucide-react';
 import { AppSettings, BrowserProfile, RpaStep, RpaStepType, SyncSessionStatus } from '../types/orbit';
 import { getOrbitAPI } from '../lib/api';
@@ -90,6 +91,51 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
     { id: 'step_3', type: 'scroll', value: '450' },
   ]);
   const [runningRpa, setRunningRpa] = useState(false);
+  const [aiPrompt, setAiPrompt] = useState('');
+
+  const handlePlanRpaFromPrompt = () => {
+    const text = aiPrompt.trim();
+    if (!text) return;
+    const generated: RpaStep[] = [];
+    const uid = () => 'step_' + Math.random().toString(36).slice(2, 7);
+
+    // Extract explicit URLs or well-known site shortcuts
+    const urlMatches = text.match(/https?:\/\/[^\s,]+/gi) || [];
+    if (urlMatches.length > 0) {
+      for (const u of urlMatches) {
+        generated.push({ id: uid(), type: 'goto', value: u });
+      }
+    } else if (/gmail|e-?mail/i.test(text)) {
+      generated.push({ id: uid(), type: 'goto', value: 'https://mail.google.com' });
+    } else if (/google\s*ads/i.test(text)) {
+      generated.push({ id: uid(), type: 'goto', value: 'https://ads.google.com' });
+    } else if (/youtube/i.test(text)) {
+      generated.push({ id: uid(), type: 'goto', value: 'https://www.youtube.com' });
+    } else if (/drive/i.test(text)) {
+      generated.push({ id: uid(), type: 'goto', value: 'https://drive.google.com' });
+    } else if (/fingerprint|vazamento|pixelscan/i.test(text)) {
+      generated.push({ id: uid(), type: 'goto', value: 'https://pixelscan.net/' });
+    } else {
+      generated.push({ id: uid(), type: 'goto', value: 'https://www.google.com' });
+    }
+
+    const waitMatch = text.match(/(?:esperar?|aguardar?|wait)\s*(\d+)/i);
+    generated.push({ id: uid(), type: 'wait', value: waitMatch ? waitMatch[1] : '4' });
+
+    const clickMatch = text.match(/(?:clicar?|click)\s+(?:em\s+)?([#.a-zA-Z0-9_\-[\]="']+)/i);
+    if (clickMatch) {
+      generated.push({ id: uid(), type: 'click', selector: clickMatch[1], value: '' });
+    }
+
+    if (/rolar|scroll/i.test(text)) {
+      const pxMatch = text.match(/(\d{2,4})\s*px/i);
+      generated.push({ id: uid(), type: 'scroll', value: pxMatch ? pxMatch[1] : '600' });
+    }
+
+    setRpaSteps(generated);
+    setAiPrompt('');
+    onToast('success', `Agente gerou ${generated.length} passos RPA prontos para executar!`);
+  };
 
   useEffect(() => {
     api.getWindowSyncStatus().then(setSyncStatus).catch(() => {});
@@ -702,6 +748,32 @@ curl -X POST -H "X-Orbit-Token: ${apiStatus.token}" \\
             >
               <Plus className="w-3.5 h-3.5" />
               Passo
+            </button>
+          </div>
+
+          {/* AI Prompt -> RPA Steps Bar */}
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={aiPrompt}
+              onChange={(e) => setAiPrompt(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handlePlanRpaFromPrompt();
+                }
+              }}
+              placeholder="Descreva a tarefa (ex: Abrir Gmail, aguardar 5s e rolar página)..."
+              className={`${inputClass} text-[12.5px]`}
+            />
+            <button
+              type="button"
+              onClick={handlePlanRpaFromPrompt}
+              disabled={!aiPrompt.trim()}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full text-[12.5px] font-semibold bg-purple-600 text-white hover:bg-purple-700 disabled:opacity-50 cursor-pointer shrink-0"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              Gerar Fluxo
             </button>
           </div>
 

@@ -28,6 +28,7 @@ import { ImportChromeModal } from './components/ImportChromeModal';
 import { BulkEditPatch } from './components/BulkEditModal';
 import { AutomationView } from './components/AutomationView';
 import { ProfileTimelineModal } from './components/ProfileTimelineModal';
+import { ProfileTransferModal } from './components/ProfileTransferModal';
 import { TeamView } from './components/TeamView';
 
 interface ToastMessage {
@@ -56,6 +57,7 @@ export const App: React.FC = () => {
   const [commandOpen, setCommandOpen] = useState(false);
   const [vaultProfile, setVaultProfile] = useState<BrowserProfile | null>(null);
   const [timelineProfile, setTimelineProfile] = useState<BrowserProfile | null>(null);
+  const [transferProfile, setTransferProfile] = useState<BrowserProfile | null>(null);
   const [supabaseModalOpen, setSupabaseModalOpen] = useState(false);
   const [importChromeOpen, setImportChromeOpen] = useState(false);
 
@@ -655,6 +657,7 @@ export const App: React.FC = () => {
               }
             }}
             onViewTimeline={(p) => setTimelineProfile(p)}
+            onTransferProfile={(p) => setTransferProfile(p)}
             onBulkEdit={async (ids: string[], patch: BulkEditPatch) => {
               if (!db) return;
               let count = 0;
@@ -797,6 +800,21 @@ export const App: React.FC = () => {
         profile={timelineProfile}
         logs={db.activityLogs}
         onClose={() => setTimelineProfile(null)}
+      />
+
+      <ProfileTransferModal
+        dark={dark}
+        profile={transferProfile}
+        projects={db.projects}
+        onClose={() => setTransferProfile(null)}
+        onMoveToProject={async (profileId, targetProjectId) => {
+          await api.updateProfile(profileId, { projectId: targetProjectId });
+          await refreshState();
+          showToast('success', 'Perfil movido para o novo projeto!');
+        }}
+        onExportTransferBundle={async (prof) => {
+          await handleBackupProfile(prof, true);
+        }}
       />
 
       <SupabaseModal

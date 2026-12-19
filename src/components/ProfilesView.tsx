@@ -31,6 +31,7 @@ import {
   ShieldCheck,
   Layers,
   History,
+  ArrowRightLeft,
 } from 'lucide-react';
 import {
   BrowserProfile,
@@ -72,6 +73,7 @@ interface ProfilesViewProps {
   onTogglePin: (profile: BrowserProfile) => void;
   onCheckFingerprint: (profile: BrowserProfile) => void;
   onViewTimeline: (profile: BrowserProfile) => void;
+  onTransferProfile: (profile: BrowserProfile) => void;
   onBulkEdit: (selectedIds: string[], patch: BulkEditPatch) => Promise<void>;
   onBulkAction: (
     action: 'launch' | 'stop' | 'backup' | 'clear_cache' | 'delete',
@@ -107,6 +109,7 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
   onTogglePin,
   onCheckFingerprint,
   onViewTimeline,
+  onTransferProfile,
   onBulkEdit,
   onBulkAction,
 }) => {
@@ -551,6 +554,16 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
                             >
                               <History className="w-4 h-4 opacity-70" />
                               Histórico do Perfil
+                            </button>
+                            <button
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                onTransferProfile(profile);
+                              }}
+                              className="w-full px-3.5 py-2 text-left text-[13px] flex items-center gap-2.5 hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                            >
+                              <ArrowRightLeft className="w-4 h-4 opacity-70" />
+                              Transferir Perfil
                             </button>
                             <button
                               onClick={() => {

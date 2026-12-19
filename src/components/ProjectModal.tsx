@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { X, FolderKanban, Puzzle, Plus, Trash2 } from 'lucide-react';
+import { X, FolderKanban, Puzzle, Plus, Trash2, ExternalLink } from 'lucide-react';
 import { Project } from '../types/orbit';
 import { GOOGLE_COLORS } from '../lib/format';
 import { getOrbitAPI } from '../lib/api';
@@ -202,6 +202,37 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                 ))}
               </div>
             )}
+
+            {/* Quick Recommended Chrome Web Store Library */}
+            <div className="mt-3 pt-2.5 border-t border-current/10 space-y-1.5">
+              <div className="text-[11.5px] font-medium opacity-65">
+                Biblioteca Rápida (Chrome Web Store):
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { name: 'Cookie-Editor', url: 'https://chromewebstore.google.com/detail/cookie-editor/hlkenndednhfkekhgcdicdfddnkalmdm' },
+                  { name: 'Bitwarden', url: 'https://chromewebstore.google.com/detail/bitwarden-password-manage/nngceckbapebfimnlniiiahkandclblb' },
+                  { name: 'uBlock Lite', url: 'https://chromewebstore.google.com/detail/ublock-origin-lite/ddkjiahejlhfcafbddmgiahcphecmpfh' },
+                  { name: 'MetaMask', url: 'https://chromewebstore.google.com/detail/metamask/nkbihfbeogaeaoehlefnkodbefgpgknn' },
+                  { name: 'Tag Assistant', url: 'https://chromewebstore.google.com/detail/tag-assistant/kejbdjndbnbjgmefkgdddjlbokphdefk' },
+                ].map((ext) => (
+                  <a
+                    key={ext.name}
+                    href={ext.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                      dark
+                        ? 'border-[#3C4043] text-[#C4C7C5] hover:bg-[#282A2C]'
+                        : 'border-[#D2D6DC] text-[#444746] hover:bg-[#F0F4F9]'
+                    }`}
+                  >
+                    <span>{ext.name}</span>
+                    <ExternalLink className="w-2.5 h-2.5 opacity-60" />
+                  </a>
+                ))}
+              </div>
+            </div>
           </div>
 
           <div className="pt-3 flex items-center justify-end gap-2.5">
