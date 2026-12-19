@@ -30,6 +30,7 @@ import {
   Star,
   ShieldCheck,
   Layers,
+  History,
 } from 'lucide-react';
 import {
   BrowserProfile,
@@ -69,6 +70,7 @@ interface ProfilesViewProps {
   onImportCookies: (profile: BrowserProfile) => void;
   onTogglePin: (profile: BrowserProfile) => void;
   onCheckFingerprint: (profile: BrowserProfile) => void;
+  onViewTimeline: (profile: BrowserProfile) => void;
   onBulkEdit: (selectedIds: string[], patch: BulkEditPatch) => Promise<void>;
   onBulkAction: (
     action: 'launch' | 'stop' | 'backup' | 'clear_cache' | 'delete',
@@ -103,6 +105,7 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
   onImportCookies,
   onTogglePin,
   onCheckFingerprint,
+  onViewTimeline,
   onBulkEdit,
   onBulkAction,
 }) => {
@@ -371,7 +374,7 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
       </div>
 
       {/* Profiles Content */}
-      <div className="flex-1 overflow-y-auto px-7 pb-24">
+      <div className="flex-1 overflow-y-auto px-7 pt-2 pb-24">
         {filtered.length === 0 ? (
           <div
             className={`mt-8 rounded-[28px] border border-dashed p-12 text-center max-w-lg mx-auto ${
@@ -537,6 +540,16 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
                             >
                               <ShieldCheck className="w-4 h-4 text-[#1E8E3E]" />
                               Checar Fingerprint (1 clique)
+                            </button>
+                            <button
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                onViewTimeline(profile);
+                              }}
+                              className="w-full px-3.5 py-2 text-left text-[13px] flex items-center gap-2.5 hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                            >
+                              <History className="w-4 h-4 opacity-70" />
+                              Histórico do Perfil
                             </button>
                             <button
                               onClick={() => {

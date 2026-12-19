@@ -27,6 +27,7 @@ import { SupabaseModal } from './components/SupabaseModal';
 import { ImportChromeModal } from './components/ImportChromeModal';
 import { BulkEditPatch } from './components/BulkEditModal';
 import { AutomationView } from './components/AutomationView';
+import { ProfileTimelineModal } from './components/ProfileTimelineModal';
 import { TeamView } from './components/TeamView';
 
 interface ToastMessage {
@@ -54,6 +55,7 @@ export const App: React.FC = () => {
 
   const [commandOpen, setCommandOpen] = useState(false);
   const [vaultProfile, setVaultProfile] = useState<BrowserProfile | null>(null);
+  const [timelineProfile, setTimelineProfile] = useState<BrowserProfile | null>(null);
   const [supabaseModalOpen, setSupabaseModalOpen] = useState(false);
   const [importChromeOpen, setImportChromeOpen] = useState(false);
 
@@ -652,6 +654,7 @@ export const App: React.FC = () => {
                 showToast('error', res.error || 'Falha ao abrir verificação.');
               }
             }}
+            onViewTimeline={(p) => setTimelineProfile(p)}
             onBulkEdit={async (ids: string[], patch: BulkEditPatch) => {
               if (!db) return;
               let count = 0;
@@ -787,6 +790,13 @@ export const App: React.FC = () => {
           setEditingProfile(p);
           setProfileModalOpen(true);
         }}
+      />
+
+      <ProfileTimelineModal
+        dark={dark}
+        profile={timelineProfile}
+        logs={db.activityLogs}
+        onClose={() => setTimelineProfile(null)}
       />
 
       <SupabaseModal

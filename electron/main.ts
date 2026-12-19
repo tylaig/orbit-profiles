@@ -120,6 +120,7 @@ function createTray(): void {
 
 function createWindow(): void {
   const iconPath = getIconPath();
+  Menu.setApplicationMenu(null);
   mainWindow = new BrowserWindow({
     width: 1400,
     height: 900,
@@ -135,6 +136,7 @@ function createWindow(): void {
       nodeIntegration: false,
     },
   });
+  mainWindow.setMenuBarVisibility(false);
 
   const isDev = !app.isPackaged && process.env.ORBIT_PROD !== '1';
   const distIndex = path.join(__dirname, '..', '..', 'dist', 'index.html');

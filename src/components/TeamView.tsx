@@ -127,6 +127,48 @@ export const TeamView: React.FC<TeamViewProps> = ({
         </button>
       </div>
 
+      {/* Role Permissions Matrix */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {[
+          {
+            role: 'Proprietário (Owner)',
+            color: '#F29900',
+            desc: 'Controle total do workspace, equipe, nuvem e exclusão.',
+          },
+          {
+            role: 'Administrador (Admin)',
+            color: '#0B57D0',
+            desc: 'Gerencia membros, projetos, proxies, backups e perfis.',
+          },
+          {
+            role: 'Operador (Member)',
+            color: '#1E8E3E',
+            desc: 'Cria, edita, faz backup e abre perfis nos projetos liberados.',
+          },
+          {
+            role: 'Somente Abrir (Starter)',
+            color: '#9334E6',
+            desc: 'Acesso restrito para abrir perfis atribuídos sem alterar configs.',
+          },
+        ].map((item) => (
+          <div
+            key={item.role}
+            className={`rounded-2xl border p-3.5 space-y-1 ${
+              dark ? 'bg-[#1E1F20] border-[#2E3032]' : 'bg-white border-[#E1E5EB]'
+            }`}
+          >
+            <div className="flex items-center gap-2 text-[12.5px] font-semibold">
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0"
+                style={{ backgroundColor: item.color }}
+              />
+              <span>{item.role}</span>
+            </div>
+            <p className="text-[11.5px] opacity-70 leading-snug">{item.desc}</p>
+          </div>
+        ))}
+      </div>
+
       {/* Invite Form */}
       <form onSubmit={handleInvite} className={`${cardClass} space-y-4`}>
         <div className="flex items-center gap-2 font-display font-semibold text-[15px]">
