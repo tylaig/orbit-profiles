@@ -515,10 +515,56 @@ export class BackupManager {
         return { ok: true, message: `Sessão de cookies restaurada em "${profile.name}"!` };
       }
       // Standard JSON cookie array (e.g. from EditThisCookie / Cookie-Editor)
+      const cookieArray = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray(parsed.cookies)
+          ? parsed.cookies
+          : [];
+      if (cookieArray.length > 0) {
+        fs.writeFileSync(
+          path.join(profileDir, 'orbit-pending-cookies.json'),
+          JSON.stringify(cookieArray, null, 2),
+          'utf-8'
+        );
+        fs.writeFileSync(
+          path.join(profileDir, 'orbit-cookies.json'),
+          JSON.stringify(cookieArray, null, 2),
+          'utf-8'
+        );
+        return {
+          ok: true,
+          message: `${cookieArray.length} cookie(s) JSON preparados para "${profile.name}". Eles serão injetados automaticamente no Chrome ao abrir o perfil!`,
+        };
+      }
       fs.writeFileSync(path.join(profileDir, 'orbit-cookies.json'), JSON.stringify(parsed, null, 2), 'utf-8');
       return { ok: true, message: `Arquivo JSON de cookies salvo no perfil "${profile.name}".` };
     } catch {
-      // Netscape cookies.txt fallback
+      // Parse Netscape cookies.txt into CDP-ready pending cookies JSON
+      const parsedNetscape = text
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line && !line.startsWith('#'))
+        .map((line) => line.split('\t'))
+        .filter((cols) => cols.length >= 7)
+        .map((cols) => ({
+          domain: cols[0],
+          path: cols[2] || '/',
+          secure: cols[3]?.toUpperCase() === 'TRUE',
+          expirationDate: Number(cols[4]) || undefined,
+          name: cols[5],
+          value: cols[6],
+        }));
+      if (parsedNetscape.length > 0) {
+        fs.writeFileSync(
+          path.join(profileDir, 'orbit-pending-cookies.json'),
+          JSON.stringify(parsedNetscape, null, 2),
+          'utf-8'
+        );
+        return {
+          ok: true,
+          message: `${parsedNetscape.length} cookie(s) Netscape preparados para "${profile.name}" — serão injetados automaticamente ao abrir o perfil!`,
+        };
+      }
       fs.writeFileSync(path.join(profileDir, 'orbit-cookies.txt'), text, 'utf-8');
       return { ok: true, message: `Cookies Netscape salvos no perfil "${profile.name}".` };
     }

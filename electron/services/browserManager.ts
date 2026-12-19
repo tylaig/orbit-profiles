@@ -502,8 +502,11 @@ chrome.webRequest.onAuthRequired.addListener(
       args.push('https://www.google.com');
     }
 
+    const pendingCookiesPath = path.join(profileDir, 'orbit-pending-cookies.json');
+    const hasPendingCookies = fs.existsSync(pendingCookiesPath);
+
     let debugPort: number | undefined;
-    if (opts?.remoteDebugging) {
+    if (opts?.remoteDebugging || hasPendingCookies) {
       try {
         debugPort = await this.findFreePort();
         if (debugPort > 0) {
@@ -563,6 +566,10 @@ chrome.webRequest.onAuthRequired.addListener(
         wsEndpoint = await this.fetchWsEndpoint(debugPort);
         entry.wsEndpoint = wsEndpoint;
         this.onChange(this.getRunningList());
+
+        if (hasPendingCookies) {
+          this.injectPendingCookiesViaCdp(debugPort, pendingCookiesPath).catch(() => {});
+        }
       }
 
       return { ok: true, pid: child.pid, debugPort, wsEndpoint };
@@ -571,6 +578,86 @@ chrome.webRequest.onAuthRequired.addListener(
         ok: false,
         error: err instanceof Error ? err.message : 'Falha ao iniciar o Google Chrome.',
       };
+    }
+  }
+
+  private async sendCdpCommand(
+    wsUrl: string,
+    method: string,
+    params: Record<string, unknown> = {}
+  ): Promise<boolean> {
+    const WS = (globalThis as unknown as { WebSocket?: typeof WebSocket }).WebSocket;
+    if (!WS) return false;
+    return new Promise((resolve) => {
+      try {
+        const ws = new WS(wsUrl);
+        const timer = setTimeout(() => {
+          try {
+            ws.close();
+          } catch {}
+          resolve(false);
+        }, 4000);
+        ws.onopen = () => {
+          ws.send(JSON.stringify({ id: 1, method, params }));
+        };
+        ws.onmessage = () => {
+          clearTimeout(timer);
+          try {
+            ws.close();
+          } catch {}
+          resolve(true);
+        };
+        ws.onerror = () => {
+          clearTimeout(timer);
+          resolve(false);
+        };
+      } catch {
+        resolve(false);
+      }
+    });
+  }
+
+  private async injectPendingCookiesViaCdp(debugPort: number, pendingPath: string): Promise<void> {
+    if (!fs.existsSync(pendingPath)) return;
+    try {
+      const raw = JSON.parse(fs.readFileSync(pendingPath, 'utf-8')) as Array<Record<string, unknown>>;
+      if (!Array.isArray(raw) || raw.length === 0) return;
+
+      const listRes = await fetch(`http://127.0.0.1:${debugPort}/json/list`, {
+        signal: AbortSignal.timeout(2000),
+      });
+      if (!listRes.ok) return;
+      const targets = (await listRes.json()) as Array<{ type?: string; webSocketDebuggerUrl?: string }>;
+      const pageTarget = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl);
+      if (!pageTarget?.webSocketDebuggerUrl) return;
+
+      const cookies = raw
+        .filter((c) => typeof c.name === 'string' && typeof c.value === 'string' && typeof c.domain === 'string')
+        .map((c) => ({
+          name: String(c.name),
+          value: String(c.value),
+          domain: String(c.domain),
+          path: typeof c.path === 'string' ? c.path : '/',
+          secure: Boolean(c.secure),
+          httpOnly: Boolean(c.httpOnly),
+          expires:
+            typeof c.expirationDate === 'number'
+              ? c.expirationDate
+              : typeof c.expires === 'number'
+                ? c.expires
+                : undefined,
+        }));
+
+      if (cookies.length > 0) {
+        const ok = await this.sendCdpCommand(pageTarget.webSocketDebuggerUrl, 'Network.setCookies', {
+          cookies,
+        });
+        if (ok) {
+          fs.rmSync(pendingPath, { force: true });
+        }
+      }
+    } catch {
+      // keep pending file for next launch if injection failed
     }
   }
 
@@ -593,15 +680,44 @@ chrome.webRequest.onAuthRequired.addListener(
       return { ok: false, visitedCount: 0, message: 'Feche este perfil antes de iniciar o Cookie Robot.' };
     }
 
-    const launch = await this.launchProfile(profileId, cleanUrls);
+    const launch = await this.launchProfile(profileId, cleanUrls, { remoteDebugging: true });
     if (!launch.ok) {
       return { ok: false, visitedCount: 0, message: launch.error || 'Falha ao abrir o navegador.' };
     }
 
-    const waitMs = Math.max(3, Math.min(30, staySecondsPerSite)) * 1000 * Math.min(cleanUrls.length, 6);
-    await new Promise((r) => setTimeout(r, waitMs));
+    const totalWaitMs = Math.max(3, Math.min(30, staySecondsPerSite)) * 1000 * Math.min(cleanUrls.length, 6);
+    // Mid-way through warmup, attempt to auto-accept cookie consent banners & gently scroll via CDP
+    await new Promise((r) => setTimeout(r, Math.min(4000, totalWaitMs / 2)));
+    if (launch.debugPort) {
+      try {
+        const listRes = await fetch(`http://127.0.0.1:${launch.debugPort}/json/list`, {
+          signal: AbortSignal.timeout(2000),
+        });
+        if (listRes.ok) {
+          const targets = (await listRes.json()) as Array<{ type?: string; webSocketDebuggerUrl?: string }>;
+          const acceptScript = `(() => {
+            window.scrollBy({ top: 320, behavior: 'smooth' });
+            const btns = Array.from(document.querySelectorAll('button, a, [role="button"]'));
+            const match = btns.find(b => /accept all|aceitar tudo|aceitar cookies|concordo|i agree|allow all/i.test((b.textContent || '').trim()));
+            if (match) match.click();
+          })();`;
+          for (const t of targets.filter((x) => x.type === 'page' && x.webSocketDebuggerUrl).slice(0, 6)) {
+            await this.sendCdpCommand(t.webSocketDebuggerUrl!, 'Runtime.evaluate', {
+              expression: acceptScript,
+            });
+          }
+        }
+      } catch {
+        // ignore transient CDP errors during warmup
+      }
+    }
+
+    await new Promise((r) => setTimeout(r, Math.max(1000, totalWaitMs - 4000)));
     this.stopProfile(profileId);
-    this.db.updateProfile(profileId, { accountStatus: profile.accountStatus === 'banned' ? 'banned' : 'active' });
+    // Only transition explicitly 'warming' profiles to 'active'; never overwrite verification/pending_payment/banned
+    if (profile.accountStatus === 'warming') {
+      this.db.updateProfile(profileId, { accountStatus: 'active' });
+    }
     this.db.logActivity(
       'launch',
       profile.name,

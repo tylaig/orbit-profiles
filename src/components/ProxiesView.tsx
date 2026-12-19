@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { ProxyConfig, ProxyTestResult, SavedProxy } from '../types/orbit';
 import { getOrbitAPI } from '../lib/api';
+import { NativeSelect } from './NativeSelect';
 
 interface ProxiesViewProps {
   dark: boolean;
@@ -294,15 +295,16 @@ export const ProxiesView: React.FC<ProxiesViewProps> = ({
                 <label className="block text-[12px] font-medium mb-1 opacity-75">
                   Protocolo Padrão (quando não informado na linha)
                 </label>
-                <select
+                <NativeSelect
+                  dark={dark}
                   value={bulkType}
-                  onChange={(e) => setBulkType(e.target.value as 'http' | 'https' | 'socks5')}
-                  className={inputClass}
-                >
-                  <option value="http">HTTP</option>
-                  <option value="https">HTTPS</option>
-                  <option value="socks5">SOCKS5</option>
-                </select>
+                  onChange={(v) => setBulkType(v as 'http' | 'https' | 'socks5')}
+                  options={[
+                    { value: 'http', label: 'HTTP' },
+                    { value: 'https', label: 'HTTPS' },
+                    { value: 'socks5', label: 'SOCKS5' },
+                  ]}
+                />
               </div>
               <div className="sm:col-span-8">
                 <label className="block text-[12px] font-medium mb-1 opacity-75">
@@ -386,15 +388,16 @@ export const ProxiesView: React.FC<ProxiesViewProps> = ({
               </div>
               <div className="md:col-span-2">
                 <label className="block text-[12px] font-medium mb-1 opacity-75">Tipo</label>
-                <select
+                <NativeSelect
+                  dark={dark}
                   value={type}
-                  onChange={(e) => setType(e.target.value as 'http' | 'https' | 'socks5')}
-                  className={inputClass}
-                >
-                  <option value="http">HTTP</option>
-                  <option value="https">HTTPS</option>
-                  <option value="socks5">SOCKS5</option>
-                </select>
+                  onChange={(v) => setType(v as 'http' | 'https' | 'socks5')}
+                  options={[
+                    { value: 'http', label: 'HTTP' },
+                    { value: 'https', label: 'HTTPS' },
+                    { value: 'socks5', label: 'SOCKS5' },
+                  ]}
+                />
               </div>
               <div className="md:col-span-4">
                 <label className="block text-[12px] font-medium mb-1 opacity-75">Host / IP *</label>

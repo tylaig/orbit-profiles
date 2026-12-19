@@ -28,6 +28,7 @@ import {
   SavedProxy,
 } from '../types/orbit';
 import { ACCOUNT_STATUSES } from '../lib/status';
+import { NativeSelect } from './NativeSelect';
 import {
   GOOGLE_COLORS,
   LANGUAGE_OPTIONS,
@@ -393,18 +394,16 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   <label className="block text-[12.5px] font-medium mb-1.5 opacity-80">
                     Projeto *
                   </label>
-                  <select
-                    required
+                  <NativeSelect
+                    dark={dark}
                     value={projectId}
-                    onChange={(e) => setProjectId(e.target.value)}
-                    className={inputClass}
-                  >
-                    {projects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setProjectId}
+                    options={projects.map((p) => ({
+                      value: p.id,
+                      label: p.name,
+                      dotColor: p.color,
+                    }))}
+                  />
                 </div>
               </div>
 
@@ -440,17 +439,16 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   <label className="block text-[12.5px] font-medium mb-1.5 opacity-80">
                     Status da Conta
                   </label>
-                  <select
+                  <NativeSelect
+                    dark={dark}
                     value={accountStatus}
-                    onChange={(e) => setAccountStatus(e.target.value as ProfileAccountStatus)}
-                    className={inputClass}
-                  >
-                    {ACCOUNT_STATUSES.map((s) => (
-                      <option key={s.value} value={s.value}>
-                        {s.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setAccountStatus(val as ProfileAccountStatus)}
+                    options={ACCOUNT_STATUSES.map((s) => ({
+                      value: s.value,
+                      label: s.label,
+                      dotColor: s.dotColor,
+                    }))}
+                  />
                 </div>
 
                 <label
@@ -563,18 +561,16 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       Você ainda não salvou nenhum proxy no Pool. Adicione um na aba "Pool de Proxies" ou use "Proxy Customizado".
                     </p>
                   ) : (
-                    <select
+                    <NativeSelect
+                      dark={dark}
                       value={savedProxyId}
-                      onChange={(e) => setSavedProxyId(e.target.value)}
-                      className={inputClass}
-                    >
-                      {proxies.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name} — {p.type.toUpperCase()}://{p.host}:{p.port}
-                          {p.country ? ` (${p.country})` : ''}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setSavedProxyId}
+                      options={proxies.map((p) => ({
+                        value: p.id,
+                        label: p.name,
+                        sublabel: `${p.type.toUpperCase()}://${p.host}:${p.port}${p.country ? ` • ${p.country}` : ''}`,
+                      }))}
+                    />
                   )}
 
                   <label className="mt-3 flex items-center gap-2.5 text-[12.5px] cursor-pointer select-none opacity-85">
@@ -596,15 +592,16 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   <div className="grid grid-cols-12 gap-3">
                     <div className="col-span-3">
                       <label className="block text-[12px] font-medium mb-1 opacity-80">Protocolo</label>
-                      <select
+                      <NativeSelect
+                        dark={dark}
                         value={proxy.type === 'none' ? 'http' : proxy.type}
-                        onChange={(e) => setProxy({ ...proxy, type: e.target.value as ProxyType })}
-                        className={inputClass}
-                      >
-                        <option value="http">HTTP</option>
-                        <option value="https">HTTPS</option>
-                        <option value="socks5">SOCKS5</option>
-                      </select>
+                        onChange={(v) => setProxy({ ...proxy, type: v as ProxyType })}
+                        options={[
+                          { value: 'http', label: 'HTTP' },
+                          { value: 'https', label: 'HTTPS' },
+                          { value: 'socks5', label: 'SOCKS5' },
+                        ]}
+                      />
                     </div>
                     <div className="col-span-6">
                       <label className="block text-[12px] font-medium mb-1 opacity-80">Host / IP</label>
@@ -784,18 +781,19 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   <Chrome className="w-4 h-4 text-[#0B57D0]" />
                   <span>Motor do Navegador deste Perfil</span>
                 </label>
-                <select
+                <NativeSelect
+                  dark={dark}
                   value={browserExecutablePath}
-                  onChange={(e) => setBrowserExecutablePath(e.target.value)}
-                  className={inputClass}
-                >
-                  <option value="">Usar Padrão Global (definido em Configurações)</option>
-                  {detectedBrowsers.map((b) => (
-                    <option key={b.path} value={b.path}>
-                      {b.name} — {b.path}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setBrowserExecutablePath}
+                  options={[
+                    { value: '', label: 'Usar Padrão Global', sublabel: 'Definido em Configurações' },
+                    ...detectedBrowsers.map((b) => ({
+                      value: b.path,
+                      label: b.name,
+                      sublabel: b.path,
+                    })),
+                  ]}
+                />
                 {editing && browserExecutablePath !== initialBrowserPath && (
                   <div className="flex items-start gap-2 text-[12px] p-2.5 rounded-xl bg-amber-500/15 text-amber-800 dark:text-amber-200 border border-amber-500/30">
                     <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#F29900]" />
@@ -828,10 +826,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
                   <label className="block text-[12px] font-medium mb-1 opacity-80">Sistema (SO)</label>
-                  <select
+                  <NativeSelect
+                    dark={dark}
                     value={fingerprint.os}
-                    onChange={(e) => {
-                      const nextOs = e.target.value as ProfileFingerprint['os'];
+                    onChange={(val) => {
+                      const nextOs = val as ProfileFingerprint['os'];
                       const plat =
                         nextOs === 'Windows' ? 'Win32' : nextOs === 'macOS' ? 'MacIntel' : 'Linux x86_64';
                       const gpu = GPU_PRESETS.find((g) => g.os === nextOs) || GPU_PRESETS[0];
@@ -844,63 +843,60 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                         webglRenderer: gpu.renderer,
                       });
                     }}
-                    className={inputClass}
-                  >
-                    <option value="Windows">Windows</option>
-                    <option value="macOS">macOS</option>
-                    <option value="Linux">Linux</option>
-                  </select>
+                    options={[
+                      { value: 'Windows', label: 'Windows' },
+                      { value: 'macOS', label: 'macOS' },
+                      { value: 'Linux', label: 'Linux' },
+                    ]}
+                  />
                 </div>
 
                 <div>
                   <label className="block text-[12px] font-medium mb-1 opacity-80">CPU Cores</label>
-                  <select
-                    value={fingerprint.hardwareConcurrency}
-                    onChange={(e) =>
+                  <NativeSelect
+                    dark={dark}
+                    value={String(fingerprint.hardwareConcurrency)}
+                    onChange={(val) =>
                       setFingerprint({
                         ...fingerprint,
                         enabled: true,
-                        hardwareConcurrency: Number(e.target.value),
+                        hardwareConcurrency: Number(val),
                       })
                     }
-                    className={inputClass}
-                  >
-                    {[2, 4, 6, 8, 12, 16].map((c) => (
-                      <option key={c} value={c}>
-                        {c} núcleos
-                      </option>
-                    ))}
-                  </select>
+                    options={[2, 4, 6, 8, 12, 16].map((c) => ({
+                      value: String(c),
+                      label: `${c} núcleos`,
+                    }))}
+                  />
                 </div>
 
                 <div>
                   <label className="block text-[12px] font-medium mb-1 opacity-80">Memória RAM</label>
-                  <select
-                    value={fingerprint.deviceMemory}
-                    onChange={(e) =>
+                  <NativeSelect
+                    dark={dark}
+                    value={String(fingerprint.deviceMemory)}
+                    onChange={(val) =>
                       setFingerprint({
                         ...fingerprint,
                         enabled: true,
-                        deviceMemory: Number(e.target.value),
+                        deviceMemory: Number(val),
                       })
                     }
-                    className={inputClass}
-                  >
-                    {[4, 8, 16, 32].map((r) => (
-                      <option key={r} value={r}>
-                        {r} GB
-                      </option>
-                    ))}
-                  </select>
+                    options={[4, 8, 16, 32].map((r) => ({
+                      value: String(r),
+                      label: `${r} GB`,
+                    }))}
+                  />
                 </div>
 
                 <div>
                   <label className="block text-[12px] font-medium mb-1 opacity-80">Resolução</label>
-                  <select
+                  <NativeSelect
+                    dark={dark}
                     value={`${fingerprint.screenWidth}x${fingerprint.screenHeight}`}
-                    onChange={(e) => {
+                    onChange={(val) => {
                       const found = SCREEN_PRESETS.find(
-                        (s) => `${s.width}x${s.height}` === e.target.value
+                        (s) => `${s.width}x${s.height}` === val
                       );
                       if (found) {
                         setFingerprint({
@@ -913,14 +909,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                         setWindowSize(`${Math.min(found.width, 1440)},${Math.min(found.height, 900)}`);
                       }
                     }}
-                    className={inputClass}
-                  >
-                    {SCREEN_PRESETS.map((s) => (
-                      <option key={s.label} value={`${s.width}x${s.height}`}>
-                        {s.width}×{s.height}
-                      </option>
-                    ))}
-                  </select>
+                    options={SCREEN_PRESETS.map((s) => ({
+                      value: `${s.width}x${s.height}`,
+                      label: `${s.width}×${s.height}`,
+                    }))}
+                  />
                 </div>
               </div>
 
@@ -929,10 +922,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 <label className="block text-[12px] font-medium mb-1 opacity-80">
                   Placa de Vídeo (WebGL Renderer)
                 </label>
-                <select
+                <NativeSelect
+                  dark={dark}
                   value={fingerprint.webglRenderer}
-                  onChange={(e) => {
-                    const found = GPU_PRESETS.find((g) => g.renderer === e.target.value);
+                  onChange={(val) => {
+                    const found = GPU_PRESETS.find((g) => g.renderer === val);
                     if (found) {
                       setFingerprint({
                         ...fingerprint,
@@ -942,71 +936,71 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       });
                     }
                   }}
-                  className={inputClass}
-                >
-                  {GPU_PRESETS.map((g) => (
-                    <option key={g.renderer} value={g.renderer}>
-                      [{g.os}] {g.renderer}
-                    </option>
-                  ))}
-                </select>
+                  options={GPU_PRESETS.map((g) => ({
+                    value: g.renderer,
+                    label: `[${g.os}] ${g.renderer}`,
+                  }))}
+                />
               </div>
 
               {/* Noise & Privacy Toggles */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
                   <label className="block text-[12px] font-medium mb-1 opacity-80">Canvas</label>
-                  <select
+                  <NativeSelect
+                    dark={dark}
                     value={fingerprint.canvasNoise}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       setFingerprint({
                         ...fingerprint,
                         enabled: true,
-                        canvasNoise: e.target.value as 'off' | 'noise',
+                        canvasNoise: val as 'off' | 'noise',
                       })
                     }
-                    className={inputClass}
-                  >
-                    <option value="noise">Ruído (Protegido)</option>
-                    <option value="off">Real (Desativado)</option>
-                  </select>
+                    options={[
+                      { value: 'noise', label: 'Ruído (Protegido)', dotColor: '#1E8E3E' },
+                      { value: 'off', label: 'Real (Desativado)', dotColor: '#5F6368' },
+                    ]}
+                  />
                 </div>
 
                 <div>
                   <label className="block text-[12px] font-medium mb-1 opacity-80">AudioContext</label>
-                  <select
+                  <NativeSelect
+                    dark={dark}
                     value={fingerprint.audioNoise}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       setFingerprint({
                         ...fingerprint,
                         enabled: true,
-                        audioNoise: e.target.value as 'off' | 'noise',
+                        audioNoise: val as 'off' | 'noise',
                       })
                     }
-                    className={inputClass}
-                  >
-                    <option value="noise">Ruído (Protegido)</option>
-                    <option value="off">Real (Desativado)</option>
-                  </select>
+                    options={[
+                      { value: 'noise', label: 'Ruído (Protegido)', dotColor: '#1E8E3E' },
+                      { value: 'off', label: 'Real (Desativado)', dotColor: '#5F6368' },
+                    ]}
+                  />
                 </div>
 
                 <div>
                   <label className="block text-[12px] font-medium mb-1 opacity-80">Do Not Track</label>
-                  <select
+                  <NativeSelect
+                    dark={dark}
                     value={fingerprint.doNotTrack}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       setFingerprint({
                         ...fingerprint,
                         enabled: true,
-                        doNotTrack: e.target.value as 'unset' | '1' | '0',
+                        doNotTrack: val as 'unset' | '1' | '0',
                       })
                     }
-                    className={inputClass}
-                  >
-                    <option value="unset">Padrão</option>
-                    <option value="1">Ativado (1)</option>
-                    <option value="0">Desativado (0)</option>
-                  </select>
+                    options={[
+                      { value: 'unset', label: 'Padrão' },
+                      { value: '1', label: 'Ativado (1)' },
+                      { value: '0', label: 'Desativado (0)' },
+                    ]}
+                  />
                 </div>
 
                 <label className="flex items-center gap-2 pt-5 cursor-pointer text-[12.5px] font-medium">
@@ -1028,17 +1022,16 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   <label className="block text-[12px] font-medium mb-1 opacity-80">
                     Idioma do Navegador
                   </label>
-                  <select
+                  <NativeSelect
+                    dark={dark}
                     value={language}
-                    onChange={(e) => setLanguage(e.target.value)}
-                    className={inputClass}
-                  >
-                    {LANGUAGE_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label} ({opt.value})
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setLanguage}
+                    options={LANGUAGE_OPTIONS.map((opt) => ({
+                      value: opt.value,
+                      label: opt.label,
+                      sublabel: opt.value,
+                    }))}
+                  />
                 </div>
 
                 <div>
@@ -1064,24 +1057,24 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   <label className="block text-[12px] font-medium mb-1 opacity-80">
                     Preset de User-Agent
                   </label>
-                  <select
+                  <NativeSelect
+                    dark={dark}
                     value={
                       USER_AGENT_PRESETS.some((p) => p.value === userAgent) ? userAgent : '__custom__'
                     }
-                    onChange={(e) => {
-                      if (e.target.value !== '__custom__') setUserAgent(e.target.value);
+                    onChange={(val) => {
+                      if (val !== '__custom__') setUserAgent(val);
                     }}
-                    className={inputClass}
-                  >
-                    {USER_AGENT_PRESETS.map((p) => (
-                      <option key={p.label} value={p.value}>
-                        {p.label}
-                      </option>
-                    ))}
-                    {!USER_AGENT_PRESETS.some((p) => p.value === userAgent) && (
-                      <option value="__custom__">Personalizado</option>
-                    )}
-                  </select>
+                    options={[
+                      ...USER_AGENT_PRESETS.map((p) => ({
+                        value: p.value,
+                        label: p.label,
+                      })),
+                      ...(!USER_AGENT_PRESETS.some((p) => p.value === userAgent)
+                        ? [{ value: '__custom__', label: 'Personalizado' }]
+                        : []),
+                    ]}
+                  />
                 </div>
                 <div className="sm:col-span-7">
                   <label className="block text-[12px] font-medium mb-1 opacity-80">

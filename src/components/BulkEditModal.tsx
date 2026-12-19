@@ -163,19 +163,20 @@ export const BulkEditModal: React.FC<BulkEditModalProps> = ({
             <label className="block text-[12.5px] font-medium mb-1.5 opacity-80">
               Proxy Salvo
             </label>
-            <select
+            <NativeSelect
+              dark={dark}
               value={proxyChoice}
-              onChange={(e) => setProxyChoice(e.target.value)}
-              className={inputClass}
-            >
-              <option value="">— Não alterar —</option>
-              <option value="__none__">Remover proxy (conexão direta)</option>
-              {proxies.map((prx) => (
-                <option key={prx.id} value={prx.id}>
-                  {prx.name} ({prx.type.toUpperCase()} • {prx.host}:{prx.port})
-                </option>
-              ))}
-            </select>
+              onChange={setProxyChoice}
+              options={[
+                { value: '', label: '— Não alterar —' },
+                { value: '__none__', label: 'Remover proxy', sublabel: 'Usar conexão direta' },
+                ...proxies.map((prx) => ({
+                  value: prx.id,
+                  label: prx.name,
+                  sublabel: `${prx.type.toUpperCase()} • ${prx.host}:${prx.port}`,
+                })),
+              ]}
+            />
           </div>
 
           <div>
@@ -196,30 +197,32 @@ export const BulkEditModal: React.FC<BulkEditModalProps> = ({
               <label className="block text-[12.5px] font-medium mb-1.5 opacity-80">
                 Proteção WebRTC
               </label>
-              <select
+              <NativeSelect
+                dark={dark}
                 value={webrtcChoice}
-                onChange={(e) => setWebrtcChoice(e.target.value)}
-                className={inputClass}
-              >
-                <option value="">— Não alterar —</option>
-                <option value="on">Ativar</option>
-                <option value="off">Desativar</option>
-              </select>
+                onChange={setWebrtcChoice}
+                options={[
+                  { value: '', label: '— Não alterar —' },
+                  { value: 'on', label: 'Ativar', dotColor: '#1E8E3E' },
+                  { value: 'off', label: 'Desativar', dotColor: '#5F6368' },
+                ]}
+              />
             </div>
 
             <div>
               <label className="block text-[12.5px] font-medium mb-1.5 opacity-80">
                 Fuso/Idioma pelo Proxy
               </label>
-              <select
+              <NativeSelect
+                dark={dark}
                 value={autoGeoChoice}
-                onChange={(e) => setAutoGeoChoice(e.target.value)}
-                className={inputClass}
-              >
-                <option value="">— Não alterar —</option>
-                <option value="on">Ativar automático</option>
-                <option value="off">Usar manual</option>
-              </select>
+                onChange={setAutoGeoChoice}
+                options={[
+                  { value: '', label: '— Não alterar —' },
+                  { value: 'on', label: 'Ativar automático', dotColor: '#0B57D0' },
+                  { value: 'off', label: 'Usar manual', dotColor: '#5F6368' },
+                ]}
+              />
             </div>
           </div>
 

@@ -4,22 +4,30 @@ import { DatabaseService } from './database';
 import { BrowserManager } from './browserManager';
 import { BackupManager } from './backupManager';
 
+export interface LocalApiHooks {
+  onBeforeStartProfile?: (profileId: string) => Promise<{ ok: boolean; error?: string }>;
+  onAfterStopProfile?: (profileId: string) => Promise<void>;
+}
+
 export class LocalApiServer {
   private server: http.Server | null = null;
   private db: DatabaseService;
   private browserManager: BrowserManager;
   private backupManager: BackupManager;
+  private hooks?: LocalApiHooks;
   private port = 30325;
   private running = false;
 
   constructor(
     db: DatabaseService,
     browserManager: BrowserManager,
-    backupManager: BackupManager
+    backupManager: BackupManager,
+    hooks?: LocalApiHooks
   ) {
     this.db = db;
     this.browserManager = browserManager;
     this.backupManager = backupManager;
+    this.hooks = hooks;
   }
 
   public getToken(): string {
@@ -146,6 +154,13 @@ export class LocalApiServer {
           const body = await this.readJsonBody(req);
 
           if (action === 'start') {
+            if (this.hooks?.onBeforeStartProfile) {
+              const gate = await this.hooks.onBeforeStartProfile(profileId);
+              if (!gate.ok) {
+                this.sendJson(res, 409, { ok: false, error: gate.error || 'Perfil bloqueado em outra máquina.' });
+                return;
+              }
+            }
             const extraUrls = Array.isArray(body.urls)
               ? (body.urls as unknown[]).filter((u): u is string => typeof u === 'string')
               : undefined;
@@ -161,6 +176,9 @@ export class LocalApiServer {
 
           if (action === 'stop') {
             const result = this.browserManager.stopProfile(profileId);
+            if (this.hooks?.onAfterStopProfile) {
+              await this.hooks.onAfterStopProfile(profileId).catch(() => {});
+            }
             this.sendJson(res, result.ok ? 200 : 400, result);
             return;
           }

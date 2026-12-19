@@ -23,6 +23,7 @@ import {
   UpdateCheckResult,
 } from '../types/orbit';
 import { LANGUAGE_OPTIONS, TIMEZONE_OPTIONS } from '../lib/format';
+import { NativeSelect } from './NativeSelect';
 import { getOrbitAPI } from '../lib/api';
 
 interface SettingsViewProps {
@@ -324,29 +325,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <select
+              <NativeSelect
+                dark={dark}
+                pill
                 value={selectedVersion}
-                onChange={(e) => setSelectedVersion(e.target.value)}
+                onChange={setSelectedVersion}
                 disabled={loadingVersions || downloadingEmbedded || availableVersions.length === 0}
-                className={`px-3.5 py-2 rounded-full text-[12.5px] font-mono border outline-none min-w-[230px] ${
-                  dark
-                    ? 'bg-[#1E1F20] border-[#3C4043] text-[#E3E3E3]'
-                    : 'bg-white border-[#D2D6DC] text-[#1F1F1F]'
-                }`}
+                className="min-w-[240px]"
                 title="Escolha a versão oficial do Google Chrome para baixar"
-              >
-                {loadingVersions ? (
-                  <option value="">Carregando versões...</option>
-                ) : availableVersions.length === 0 ? (
-                  <option value="">Última Estável (automático)</option>
-                ) : (
-                  availableVersions.map((v) => (
-                    <option key={v.version} value={v.version}>
-                      Chrome {v.milestone} ({v.version}){v.channel ? ` — ${v.channel}` : ''}
-                    </option>
-                  ))
-                )}
-              </select>
+                placeholder={loadingVersions ? 'Carregando versões...' : 'Última Estável (automático)'}
+                options={availableVersions.map((v) => ({
+                  value: v.version,
+                  label: `Chrome ${v.milestone} (${v.version})`,
+                  sublabel: v.channel || undefined,
+                }))}
+              />
 
               {hasEmbeddedBrowser && !downloadingEmbedded && (
                 <button
@@ -468,34 +461,31 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <label className="block text-[12px] font-medium mb-1.5 opacity-75">
               Idioma Padrão
             </label>
-            <select
+            <NativeSelect
+              dark={dark}
               value={defaultLanguage}
-              onChange={(e) => setDefaultLanguage(e.target.value)}
-              className={inputClass}
-            >
-              {LANGUAGE_OPTIONS.map((l) => (
-                <option key={l.value} value={l.value}>
-                  {l.label} ({l.value})
-                </option>
-              ))}
-            </select>
+              onChange={setDefaultLanguage}
+              options={LANGUAGE_OPTIONS.map((l) => ({
+                value: l.value,
+                label: l.label,
+                sublabel: l.value,
+              }))}
+            />
           </div>
 
           <div className="lg:col-span-3">
             <label className="block text-[12px] font-medium mb-1.5 opacity-75">
               Fuso Horário Padrão
             </label>
-            <select
+            <NativeSelect
+              dark={dark}
               value={defaultTimezone}
-              onChange={(e) => setDefaultTimezone(e.target.value)}
-              className={inputClass}
-            >
-              {TIMEZONE_OPTIONS.map((tz) => (
-                <option key={tz} value={tz}>
-                  {tz}
-                </option>
-              ))}
-            </select>
+              onChange={setDefaultTimezone}
+              options={TIMEZONE_OPTIONS.map((tz) => ({
+                value: tz,
+                label: tz,
+              }))}
+            />
           </div>
         </div>
 

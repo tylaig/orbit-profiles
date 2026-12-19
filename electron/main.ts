@@ -45,8 +45,18 @@ function startScheduledBackupLoop(): void {
       for (const prof of state.profiles) {
         if (browserManager.isRunning(prof.id)) continue;
         const res = backupManager.backupProfile(prof.id, undefined, true);
-        if (res.ok && res.backup && supabaseService.isAuthenticated()) {
-          await supabaseService.uploadBackupToSupabase(res.backup.id).catch(() => {});
+        if (res.ok && res.backup) {
+          if (supabaseService.isAuthenticated()) {
+            await supabaseService.uploadBackupToSupabase(res.backup.id).catch(() => {});
+          }
+          // Retention policy: keep only the 7 most recent backups per profile
+          const profBackups = dbService
+            .getState()
+            .backups.filter((b) => b.kind === 'profile' && b.targetId === prof.id)
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+          for (const stale of profBackups.slice(7)) {
+            dbService.deleteBackupRecord(stale.id);
+          }
         }
       }
       dbService.updateSettings({ lastScheduledBackupAt: new Date().toISOString() });
@@ -253,8 +263,21 @@ function registerIpcHandlers(): void {
   );
   ipcMain.handle(
     'orbit:run-cookie-robot',
-    async (_e, profileId: string, urls: string[], staySecondsPerSite: number) =>
-      browserManager.runCookieRobot(profileId, urls, staySecondsPerSite)
+    async (_e, profileId: string, urls: string[], staySecondsPerSite: number) => {
+      if (supabaseService.isAuthenticated()) {
+        const lock = await supabaseService.acquireProfileLock(profileId);
+        if (!lock.ok && lock.warning) {
+          return { ok: false, visitedCount: 0, message: lock.warning };
+        }
+      }
+      try {
+        return await browserManager.runCookieRobot(profileId, urls, staySecondsPerSite);
+      } finally {
+        if (supabaseService.isAuthenticated()) {
+          supabaseService.releaseProfileLock(profileId).catch(() => {});
+        }
+      }
+    }
   );
   ipcMain.handle('orbit:local-api-status', () => localApiServer.getStatus());
   ipcMain.handle('orbit:local-api-restart', async (_e, enabled: boolean, port: number) => {
@@ -575,7 +598,18 @@ if (!gotTheLock) {
     }
   );
 
-  localApiServer = new LocalApiServer(dbService, browserManager, backupManager);
+  localApiServer = new LocalApiServer(dbService, browserManager, backupManager, {
+    onBeforeStartProfile: async (profileId) => {
+      if (!supabaseService.isAuthenticated()) return { ok: true };
+      const lock = await supabaseService.acquireProfileLock(profileId);
+      return lock.ok ? { ok: true } : { ok: false, error: lock.warning };
+    },
+    onAfterStopProfile: async (profileId) => {
+      if (supabaseService.isAuthenticated()) {
+        await supabaseService.releaseProfileLock(profileId);
+      }
+    },
+  });
   const initialSettings = dbService.getState().settings;
   if (initialSettings.localApiEnabled !== false) {
     localApiServer.start(initialSettings.localApiPort || 30325).catch(() => {});

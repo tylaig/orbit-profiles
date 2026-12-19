@@ -28,6 +28,7 @@ import {
 } from '../types/orbit';
 import { getOrbitAPI } from '../lib/api';
 import { formatBytes, getInitials } from '../lib/format';
+import { NativeSelect } from './NativeSelect';
 
 interface ImportChromeModalProps {
   dark: boolean;
@@ -280,21 +281,18 @@ export const ImportChromeModal: React.FC<ImportChromeModalProps> = ({
 
             <div className="flex items-center gap-2">
               <span className="text-[12px] font-medium opacity-70">Projeto:</span>
-              <select
+              <NativeSelect
+                dark={dark}
+                pill
                 value={targetProjectId}
-                onChange={(e) => setTargetProjectId(e.target.value)}
-                className={`px-3 py-1.5 rounded-full text-[12.5px] border outline-none ${
-                  dark
-                    ? 'bg-[#282A2C] border-[#3C4043] text-[#E3E3E3]'
-                    : 'bg-[#F8FAFD] border-[#D2D6DC] text-[#1F1F1F]'
-                }`}
-              >
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setTargetProjectId}
+                className="min-w-[170px]"
+                options={projects.map((p) => ({
+                  value: p.id,
+                  label: p.name,
+                  dotColor: p.color,
+                }))}
+              />
             </div>
           </div>
 
