@@ -513,8 +513,25 @@ export class SupabaseService {
         this.db.upsertProfileFromCloud(mapped);
       }
 
+      let userRole: 'owner' | 'admin' | 'member' | 'starter' | undefined = supa.userRole;
+      try {
+        if (supa.userId) {
+          const { data: mem } = await client
+            .from('orbit_workspace_members')
+            .select('role')
+            .eq('workspace_id', wsId)
+            .eq('user_id', supa.userId)
+            .single();
+          if (mem?.role) {
+            userRole = mem.role as 'owner' | 'admin' | 'member' | 'starter';
+          }
+        }
+      } catch {
+        // keep cached role
+      }
+
       this.db.updateSettings({
-        supabase: { ...supa, lastSyncedAt: new Date().toISOString() },
+        supabase: { ...supa, userRole, lastSyncedAt: new Date().toISOString() },
       });
 
       return {

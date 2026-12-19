@@ -165,6 +165,7 @@ export interface SupabaseSettings {
   workspaceName?: string;
   userId?: string;
   userEmail?: string;
+  userRole?: 'owner' | 'admin' | 'member' | 'starter';
   accessToken?: string;
   refreshToken?: string;
   lastSyncedAt?: string;

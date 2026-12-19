@@ -695,12 +695,25 @@ chrome.webRequest.onAuthRequired.addListener(
       const raw = JSON.parse(fs.readFileSync(pendingPath, 'utf-8')) as Array<Record<string, unknown>>;
       if (!Array.isArray(raw) || raw.length === 0) return;
 
-      const listRes = await fetch(`http://127.0.0.1:${debugPort}/json/list`, {
-        signal: AbortSignal.timeout(2000),
-      });
-      if (!listRes.ok) return;
-      const targets = (await listRes.json()) as Array<{ type?: string; webSocketDebuggerUrl?: string }>;
-      const pageTarget = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl);
+      let pageTarget: { type?: string; webSocketDebuggerUrl?: string } | undefined;
+      for (let attempt = 0; attempt < 10; attempt++) {
+        try {
+          const listRes = await fetch(`http://127.0.0.1:${debugPort}/json/list`, {
+            signal: AbortSignal.timeout(1500),
+          });
+          if (listRes.ok) {
+            const targets = (await listRes.json()) as Array<{
+              type?: string;
+              webSocketDebuggerUrl?: string;
+            }>;
+            pageTarget = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl);
+            if (pageTarget) break;
+          }
+        } catch {
+          // retry while first tab initializes
+        }
+        await new Promise((r) => setTimeout(r, 300));
+      }
       if (!pageTarget?.webSocketDebuggerUrl) return;
 
       const cookies = raw

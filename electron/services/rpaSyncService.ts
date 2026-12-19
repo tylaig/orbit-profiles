@@ -15,15 +15,22 @@ interface SyncEvent {
   url?: string;
 }
 
+export interface RpaSyncHooks {
+  onBeforeStartProfile?: (profileId: string) => Promise<{ ok: boolean; error?: string }>;
+  onAfterStopProfile?: (profileId: string) => Promise<void>;
+}
+
 export class RpaSyncService {
   private browserManager: BrowserManager;
+  private hooks?: RpaSyncHooks;
   private syncTimer: NodeJS.Timeout | null = null;
   private masterProfileId?: string;
   private followerProfileIds: string[] = [];
   private lastMasterUrl = '';
 
-  constructor(browserManager: BrowserManager) {
+  constructor(browserManager: BrowserManager, hooks?: RpaSyncHooks) {
     this.browserManager = browserManager;
+    this.hooks = hooks;
   }
 
   public getStatus(): SyncSessionStatus {
@@ -198,6 +205,13 @@ export class RpaSyncService {
 
     for (let i = 0; i < allIds.length; i++) {
       const id = allIds[i];
+      if (this.hooks?.onBeforeStartProfile) {
+        const gate = await this.hooks.onBeforeStartProfile(id);
+        if (!gate.ok) {
+          this.stopWindowSync();
+          return { ok: false, message: gate.error || `Perfil ${id} está em uso em outra máquina.` };
+        }
+      }
       const col = i % cols;
       const row = Math.floor(i / cols);
       const launch = await this.browserManager.launchProfile(id, undefined, {
@@ -304,10 +318,19 @@ export class RpaSyncService {
     let completedProfiles = 0;
     for (const pid of profileIds) {
       const wasAlreadyRunning = this.browserManager.isRunning(pid);
+      if (!wasAlreadyRunning && this.hooks?.onBeforeStartProfile) {
+        const gate = await this.hooks.onBeforeStartProfile(pid);
+        if (!gate.ok) continue;
+      }
       const launch = await this.browserManager.launchProfile(pid, undefined, {
         remoteDebugging: true,
       });
-      if (!launch.ok || !launch.debugPort) continue;
+      if (!launch.ok || !launch.debugPort) {
+        if (!wasAlreadyRunning && this.hooks?.onAfterStopProfile) {
+          await this.hooks.onAfterStopProfile(pid).catch(() => {});
+        }
+        continue;
+      }
 
       const port = launch.debugPort;
       for (const step of steps) {
@@ -345,6 +368,9 @@ export class RpaSyncService {
 
       if (!wasAlreadyRunning) {
         this.browserManager.stopProfile(pid);
+        if (this.hooks?.onAfterStopProfile) {
+          await this.hooks.onAfterStopProfile(pid).catch(() => {});
+        }
       }
       completedProfiles++;
     }

@@ -599,6 +599,7 @@ export const App: React.FC = () => {
             projects={db.projects}
             proxies={db.proxies}
             running={running}
+            isStarterRole={db.settings.supabase?.userRole === 'starter'}
             onNewProfile={() => {
               if (db.projects.length === 0) {
                 setEditingProject(null);

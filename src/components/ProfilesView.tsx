@@ -54,6 +54,7 @@ interface ProfilesViewProps {
   projects: Project[];
   proxies: SavedProxy[];
   running: RunningProfileInfo[];
+  isStarterRole?: boolean;
   onNewProfile: () => void;
   onEditProfile: (profile: BrowserProfile) => void;
   onDuplicateProfile: (profile: BrowserProfile) => void;
@@ -90,6 +91,7 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
   projects,
   proxies,
   running,
+  isStarterRole = false,
   onNewProfile,
   onEditProfile,
   onDuplicateProfile,
@@ -224,55 +226,57 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          {activeProject && (
+        {!isStarterRole && (
+          <div className="flex items-center gap-2.5">
+            {activeProject && (
+              <button
+                onClick={() => onBackupProject(activeProject)}
+                className={`flex items-center gap-2 px-4 py-2 rounded-full text-[13px] font-medium border cursor-pointer transition-colors ${
+                  dark
+                    ? 'border-[#3C4043] hover:bg-[#282A2C] text-[#E3E3E3]'
+                    : 'border-[#D2D6DC] bg-white hover:bg-[#F0F4F9] text-[#1F1F1F]'
+                }`}
+              >
+                <Archive className="w-4 h-4 text-[#0B57D0]" />
+                <span>Backup do Projeto</span>
+              </button>
+            )}
+
             <button
-              onClick={() => onBackupProject(activeProject)}
-              className={`flex items-center gap-2 px-4 py-2 rounded-full text-[13px] font-medium border cursor-pointer transition-colors ${
+              onClick={onOpenImportChrome}
+              disabled={projects.length === 0}
+              className={`flex items-center gap-2 px-4 py-2 rounded-full text-[13px] font-medium border cursor-pointer transition-colors disabled:opacity-50 ${
                 dark
                   ? 'border-[#3C4043] hover:bg-[#282A2C] text-[#E3E3E3]'
                   : 'border-[#D2D6DC] bg-white hover:bg-[#F0F4F9] text-[#1F1F1F]'
               }`}
             >
-              <Archive className="w-4 h-4 text-[#0B57D0]" />
-              <span>Backup do Projeto</span>
+              <Chrome className="w-4 h-4 text-[#0B57D0]" />
+              <span>Importar do Chrome</span>
             </button>
-          )}
 
-          <button
-            onClick={onOpenImportChrome}
-            disabled={projects.length === 0}
-            className={`flex items-center gap-2 px-4 py-2 rounded-full text-[13px] font-medium border cursor-pointer transition-colors disabled:opacity-50 ${
-              dark
-                ? 'border-[#3C4043] hover:bg-[#282A2C] text-[#E3E3E3]'
-                : 'border-[#D2D6DC] bg-white hover:bg-[#F0F4F9] text-[#1F1F1F]'
-            }`}
-          >
-            <Chrome className="w-4 h-4 text-[#0B57D0]" />
-            <span>Importar do Chrome</span>
-          </button>
+            <button
+              onClick={() => onImportBackup(activeProject?.id || projects[0]?.id || '')}
+              disabled={projects.length === 0}
+              className={`flex items-center gap-2 px-4 py-2 rounded-full text-[13px] font-medium border cursor-pointer transition-colors disabled:opacity-50 ${
+                dark
+                  ? 'border-[#3C4043] hover:bg-[#282A2C] text-[#E3E3E3]'
+                  : 'border-[#D2D6DC] bg-white hover:bg-[#F0F4F9] text-[#1F1F1F]'
+              }`}
+            >
+              <Upload className="w-4 h-4 text-[#1E8E3E]" />
+              <span>Importar Backup</span>
+            </button>
 
-          <button
-            onClick={() => onImportBackup(activeProject?.id || projects[0]?.id || '')}
-            disabled={projects.length === 0}
-            className={`flex items-center gap-2 px-4 py-2 rounded-full text-[13px] font-medium border cursor-pointer transition-colors disabled:opacity-50 ${
-              dark
-                ? 'border-[#3C4043] hover:bg-[#282A2C] text-[#E3E3E3]'
-                : 'border-[#D2D6DC] bg-white hover:bg-[#F0F4F9] text-[#1F1F1F]'
-            }`}
-          >
-            <Upload className="w-4 h-4 text-[#1E8E3E]" />
-            <span>Importar Backup</span>
-          </button>
-
-          <button
-            onClick={onNewProfile}
-            className="flex items-center gap-2 px-5 py-2 rounded-full text-[13px] font-semibold bg-[#0B57D0] text-white hover:bg-[#0842A0] transition-colors cursor-pointer shadow-sm"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Criar Perfil</span>
-          </button>
-        </div>
+            <button
+              onClick={onNewProfile}
+              className="flex items-center gap-2 px-5 py-2 rounded-full text-[13px] font-semibold bg-[#0B57D0] text-white hover:bg-[#0842A0] transition-colors cursor-pointer shadow-sm"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Criar Perfil</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Google Search Pill & Filter Bar */}
@@ -493,18 +497,19 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
                             }`}
                           />
                         </button>
-                        <div className="relative">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setOpenMenuId(openMenuId === profile.id ? null : profile.id);
-                            }}
-                            className={`p-1.5 rounded-full cursor-pointer transition-colors ${
-                              dark ? 'hover:bg-[#282A2C]' : 'hover:bg-[#F0F4F9]'
-                            }`}
-                          >
-                            <MoreVertical className="w-4 h-4 opacity-70" />
-                          </button>
+                        {!isStarterRole && (
+                          <div className="relative">
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpenMenuId(openMenuId === profile.id ? null : profile.id);
+                              }}
+                              className={`p-1.5 rounded-full cursor-pointer transition-colors ${
+                                dark ? 'hover:bg-[#282A2C]' : 'hover:bg-[#F0F4F9]'
+                              }`}
+                            >
+                              <MoreVertical className="w-4 h-4 opacity-70" />
+                            </button>
 
                         {openMenuId === profile.id && (
                           <div
@@ -659,6 +664,7 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
                           </div>
                         )}
                         </div>
+                        )}
                       </div>
                     </div>
 

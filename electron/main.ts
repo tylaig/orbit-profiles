@@ -641,19 +641,20 @@ if (!gotTheLock) {
     }
   );
 
-  rpaSyncService = new RpaSyncService(browserManager);
-  localApiServer = new LocalApiServer(dbService, browserManager, backupManager, {
-    onBeforeStartProfile: async (profileId) => {
+  const cloudLockHooks = {
+    onBeforeStartProfile: async (profileId: string) => {
       if (!supabaseService.isAuthenticated()) return { ok: true };
       const lock = await supabaseService.acquireProfileLock(profileId);
       return lock.ok ? { ok: true } : { ok: false, error: lock.warning };
     },
-    onAfterStopProfile: async (profileId) => {
+    onAfterStopProfile: async (profileId: string) => {
       if (supabaseService.isAuthenticated()) {
         await supabaseService.releaseProfileLock(profileId);
       }
     },
-  });
+  };
+  rpaSyncService = new RpaSyncService(browserManager, cloudLockHooks);
+  localApiServer = new LocalApiServer(dbService, browserManager, backupManager, cloudLockHooks);
   const initialSettings = dbService.getState().settings;
   if (initialSettings.localApiEnabled !== false) {
     localApiServer.start(initialSettings.localApiPort || 30325).catch(() => {});

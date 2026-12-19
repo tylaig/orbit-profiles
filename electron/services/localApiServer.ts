@@ -190,6 +190,13 @@ export class LocalApiServer {
           }
 
           if (action === 'warmup') {
+            if (this.hooks?.onBeforeStartProfile) {
+              const gate = await this.hooks.onBeforeStartProfile(profileId);
+              if (!gate.ok) {
+                this.sendJson(res, 409, { ok: false, error: gate.error || 'Perfil bloqueado em outra máquina.' });
+                return;
+              }
+            }
             const urls = Array.isArray(body.urls)
               ? (body.urls as unknown[]).filter((u): u is string => typeof u === 'string')
               : [
@@ -199,8 +206,14 @@ export class LocalApiServer {
                   'https://github.com',
                 ];
             const staySeconds = Number(body.staySecondsPerSite) || 6;
-            const result = await this.browserManager.runCookieRobot(profileId, urls, staySeconds);
-            this.sendJson(res, result.ok ? 200 : 400, result);
+            try {
+              const result = await this.browserManager.runCookieRobot(profileId, urls, staySeconds);
+              this.sendJson(res, result.ok ? 200 : 400, result);
+            } finally {
+              if (this.hooks?.onAfterStopProfile) {
+                await this.hooks.onAfterStopProfile(profileId).catch(() => {});
+              }
+            }
             return;
           }
         }
