@@ -13,6 +13,7 @@ import {
 import { Project, SupabaseSettings, WorkspaceInvite, WorkspaceMember } from '../types/orbit';
 import { getOrbitAPI } from '../lib/api';
 import { formatRelativeDate } from '../lib/format';
+import { NativeSelect } from './NativeSelect';
 
 interface TeamViewProps {
   dark: boolean;
@@ -190,14 +191,15 @@ export const TeamView: React.FC<TeamViewProps> = ({
           </div>
           <div className="md:col-span-3">
             <label className="block text-[12px] font-medium mb-1 opacity-75">Função</label>
-            <select
+            <NativeSelect
+              dark={dark}
               value={inviteRole}
-              onChange={(e) => setInviteRole(e.target.value as 'admin' | 'member')}
-              className={inputClass}
-            >
-              <option value="member">Membro (Operador)</option>
-              <option value="admin">Administrador</option>
-            </select>
+              onChange={(val) => setInviteRole(val as 'admin' | 'member')}
+              options={[
+                { value: 'member', label: 'Operador', sublabel: 'Perfis dos projetos liberados', dotColor: '#1E8E3E' },
+                { value: 'admin', label: 'Administrador', sublabel: 'Gerencia equipe e projetos', dotColor: '#0B57D0' },
+              ]}
+            />
           </div>
           <div className="md:col-span-3 flex items-end">
             <button

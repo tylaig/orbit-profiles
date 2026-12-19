@@ -21,6 +21,7 @@ import {
   Project,
 } from '../types/orbit';
 import { formatBytes, formatRelativeDate } from '../lib/format';
+import { NativeSelect } from './NativeSelect';
 
 interface BackupsViewProps {
   dark: boolean;
@@ -119,22 +120,19 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
 
         <div className="flex items-center gap-2.5">
           {projects.length > 0 && (
-            <select
+            <NativeSelect
+              dark={dark}
+              pill
               value={targetProjectId || projects[0]?.id || ''}
-              onChange={(e) => setTargetProjectId(e.target.value)}
-              className={`px-3.5 py-2 rounded-full text-[13px] border outline-none ${
-                dark
-                  ? 'bg-[#282A2C] border-[#3C4043] text-[#E3E3E3]'
-                  : 'bg-white border-[#D2D6DC] text-[#1F1F1F]'
-              }`}
+              onChange={setTargetProjectId}
               title="Projeto de destino para importação/restauração"
-            >
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  Destino: {p.name}
-                </option>
-              ))}
-            </select>
+              className="min-w-[200px]"
+              options={projects.map((p) => ({
+                value: p.id,
+                label: `Destino: ${p.name}`,
+                dotColor: p.color,
+              }))}
+            />
           )}
           <button
             onClick={() => onImportBackup(targetProjectId || projects[0]?.id || '')}

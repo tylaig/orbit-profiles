@@ -14,6 +14,7 @@ import {
 import { AppSettings, BrowserProfile } from '../types/orbit';
 import { getOrbitAPI } from '../lib/api';
 import { formatRelativeDate } from '../lib/format';
+import { NativeSelect } from './NativeSelect';
 
 interface AutomationViewProps {
   dark: boolean;
@@ -342,17 +343,18 @@ curl -X POST -H "X-Orbit-Token: ${apiStatus.token}" \\
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="sm:col-span-2">
               <label className="block text-[12px] font-medium mb-1 opacity-80">Perfil</label>
-              <select
+              <NativeSelect
+                dark={dark}
                 value={selectedProfileId}
-                onChange={(e) => setSelectedProfileId(e.target.value)}
-                className={inputClass}
-              >
-                {profiles.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setSelectedProfileId}
+                placeholder="Selecione um perfil..."
+                options={profiles.map((p) => ({
+                  value: p.id,
+                  label: p.name,
+                  sublabel: p.accountEmail || undefined,
+                  dotColor: p.color,
+                }))}
+              />
             </div>
             <div>
               <label className="block text-[12px] font-medium mb-1 opacity-80">
@@ -421,10 +423,10 @@ curl -X POST -H "X-Orbit-Token: ${apiStatus.token}" \\
               <label className="block text-[12.5px] font-medium mb-1.5 opacity-80">
                 Frequência do backup automático
               </label>
-              <select
+              <NativeSelect
+                dark={dark}
                 value={backupHours}
-                onChange={async (e) => {
-                  const val = e.target.value;
+                onChange={async (val) => {
                   setBackupHours(val);
                   await onUpdateSettings({ scheduledBackupHours: Number(val) });
                   onToast(
@@ -434,13 +436,13 @@ curl -X POST -H "X-Orbit-Token: ${apiStatus.token}" \\
                       : 'Backup automático agendado desativado.'
                   );
                 }}
-                className={inputClass}
-              >
-                <option value="0">Desativado (apenas manual ou ao fechar)</option>
-                <option value="6">A cada 6 horas</option>
-                <option value="12">A cada 12 horas</option>
-                <option value="24">Diário (a cada 24 horas)</option>
-              </select>
+                options={[
+                  { value: '0', label: 'Desativado', sublabel: 'Apenas manual ou ao fechar' },
+                  { value: '6', label: 'A cada 6 horas', sublabel: 'Backup express incremental' },
+                  { value: '12', label: 'A cada 12 horas', sublabel: 'Backup express incremental' },
+                  { value: '24', label: 'Diário (24 horas)', sublabel: 'Backup express incremental' },
+                ]}
+              />
             </div>
 
             <div

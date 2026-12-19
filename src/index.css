@@ -11,6 +11,83 @@ body {
   margin: 0;
   padding: 0;
   overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Native desktop feel: prevent accidental text selection on UI chrome */
+button,
+nav,
+aside,
+th,
+summary {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Clean custom desktop-style focus behavior (no jarring browser box on Tab/Alt) */
+:focus {
+  outline: none;
+}
+
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none;
+}
+
+button:focus-visible {
+  box-shadow: 0 0 0 2px rgba(11, 87, 208, 0.35);
+}
+
+/* Native-looking custom chevron for all <select> dropdowns across the app */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235F6368' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.7rem center;
+  background-size: 15px 15px;
+  padding-right: 2.2rem !important;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+select:hover {
+  border-color: rgba(11, 87, 208, 0.45);
+}
+
+select:focus {
+  border-color: #0B57D0;
+  box-shadow: 0 0 0 3px rgba(11, 87, 208, 0.14);
+}
+
+/* Better option popup styling */
+select option {
+  padding: 8px 12px;
+  font-weight: 500;
+}
+
+/* Consistent desktop checkboxes */
+input[type="checkbox"] {
+  accent-color: #0B57D0;
+  cursor: pointer;
+}
+
+/* Smooth modal/popover entrance animation */
+@keyframes orbitPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.orbit-pop-in {
+  animation: orbitPopIn 0.14s cubic-bezier(0.2, 0, 0, 1);
 }
 
 h1, h2, h3, .font-display {

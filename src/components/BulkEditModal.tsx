@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, Layers, Loader2 } from 'lucide-react';
 import { ProfileAccountStatus, Project, SavedProxy } from '../types/orbit';
 import { ACCOUNT_STATUSES } from '../lib/status';
+import { NativeSelect } from './NativeSelect';
 
 export interface BulkEditPatch {
   projectId?: string;
@@ -127,36 +128,34 @@ export const BulkEditModal: React.FC<BulkEditModalProps> = ({
               <label className="block text-[12.5px] font-medium mb-1.5 opacity-80">
                 Mover para Projeto
               </label>
-              <select
+              <NativeSelect
+                dark={dark}
                 value={projectId}
-                onChange={(e) => setProjectId(e.target.value)}
-                className={inputClass}
-              >
-                <option value="">— Não alterar —</option>
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setProjectId}
+                options={[
+                  { value: '', label: '— Não alterar —' },
+                  ...projects.map((p) => ({ value: p.id, label: p.name, dotColor: p.color })),
+                ]}
+              />
             </div>
 
             <div>
               <label className="block text-[12.5px] font-medium mb-1.5 opacity-80">
                 Status da Conta
               </label>
-              <select
+              <NativeSelect
+                dark={dark}
                 value={accountStatus}
-                onChange={(e) => setAccountStatus(e.target.value)}
-                className={inputClass}
-              >
-                <option value="">— Não alterar —</option>
-                {ACCOUNT_STATUSES.map((s) => (
-                  <option key={s.value} value={s.value}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
+                onChange={setAccountStatus}
+                options={[
+                  { value: '', label: '— Não alterar —' },
+                  ...ACCOUNT_STATUSES.map((s) => ({
+                    value: s.value,
+                    label: s.label,
+                    dotColor: s.dotColor,
+                  })),
+                ]}
+              />
             </div>
           </div>
 

@@ -42,6 +42,7 @@ import {
 import { formatBytes, formatRelativeDate, getInitials } from '../lib/format';
 import { ACCOUNT_STATUSES, getAccountStatusMeta } from '../lib/status';
 import { BulkEditModal, BulkEditPatch } from './BulkEditModal';
+import { NativeSelect } from './NativeSelect';
 
 interface ProfilesViewProps {
   dark: boolean;
@@ -321,23 +322,22 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
           <button onClick={() => setFilterChip('backedup')} className={chipClass(filterChip === 'backedup')}>
             Com Backup
           </button>
-          <select
+          <NativeSelect
+            dark={dark}
+            pill
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as 'all' | ProfileAccountStatus)}
-            className={`px-3 py-1.5 rounded-full text-[12.5px] font-medium border outline-none cursor-pointer ${
-              dark
-                ? 'bg-[#1E1F20] border-[#3C4043] text-[#C4C7C5]'
-                : 'bg-white border-[#D2D6DC] text-[#444746]'
-            }`}
+            onChange={(val) => setStatusFilter(val as 'all' | ProfileAccountStatus)}
             title="Filtrar por status da conta"
-          >
-            <option value="all">Status: Todos</option>
-            {ACCOUNT_STATUSES.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </select>
+            className="min-w-[155px]"
+            options={[
+              { value: 'all', label: 'Status: Todos' },
+              ...ACCOUNT_STATUSES.map((s) => ({
+                value: s.value,
+                label: s.label,
+                dotColor: s.dotColor,
+              })),
+            ]}
+          />
 
           <div
             className={`ml-1 flex items-center p-1 rounded-full border ${
