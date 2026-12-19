@@ -32,9 +32,14 @@ const api: OrbitAPI = {
   clearProfileCache: (id: string) => ipcRenderer.invoke('orbit:clear-profile-cache', id),
 
   // Browser runtime
-  launchProfile: (id: string, extraUrls?: string[]) =>
-    ipcRenderer.invoke('orbit:launch-profile', id, extraUrls),
+  launchProfile: (id: string, extraUrls?: string[], opts?: { remoteDebugging?: boolean }) =>
+    ipcRenderer.invoke('orbit:launch-profile', id, extraUrls, opts),
   stopProfile: (id: string) => ipcRenderer.invoke('orbit:stop-profile', id),
+  runCookieRobot: (profileId: string, urls: string[], staySecondsPerSite: number) =>
+    ipcRenderer.invoke('orbit:run-cookie-robot', profileId, urls, staySecondsPerSite),
+  getLocalApiStatus: () => ipcRenderer.invoke('orbit:local-api-status'),
+  restartLocalApi: (enabled: boolean, port: number) =>
+    ipcRenderer.invoke('orbit:local-api-restart', enabled, port),
   onRunningChanged: (callback: (running: RunningProfileInfo[]) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, data: RunningProfileInfo[]) => {
       callback(data);

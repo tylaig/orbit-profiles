@@ -240,6 +240,23 @@ function createWebFallbackAPI(): OrbitAPI {
       notifyRunning();
       return { ok: true };
     },
+    runCookieRobot: async (_profileId, urls) => ({
+      ok: true,
+      visitedCount: urls.length,
+      message: 'Modo preview: Cookie Robot disponível apenas no aplicativo desktop.',
+    }),
+    getLocalApiStatus: async () => ({
+      running: false,
+      port: 30325,
+      url: 'http://127.0.0.1:30325',
+      token: 'orb_demo_token',
+    }),
+    restartLocalApi: async (_enabled, port) => ({
+      ok: true,
+      running: false,
+      port,
+      url: `http://127.0.0.1:${port}`,
+    }),
     onRunningChanged: (cb) => {
       listeners.add(cb);
       return () => listeners.delete(cb);

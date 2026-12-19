@@ -26,6 +26,7 @@ import { LockScreen } from './components/LockScreen';
 import { SupabaseModal } from './components/SupabaseModal';
 import { ImportChromeModal } from './components/ImportChromeModal';
 import { BulkEditPatch } from './components/BulkEditModal';
+import { AutomationView } from './components/AutomationView';
 import { TeamView } from './components/TeamView';
 
 interface ToastMessage {
@@ -683,6 +684,19 @@ export const App: React.FC = () => {
               showToast('success', `${count} perfil(is) atualizado(s) em lote!`);
             }}
             onBulkAction={handleBulkAction}
+          />
+        )}
+
+        {activeSection === 'automation' && (
+          <AutomationView
+            dark={dark}
+            profiles={db.profiles}
+            settings={db.settings}
+            onUpdateSettings={async (patch) => {
+              await api.updateSettings(patch);
+              await refreshState();
+            }}
+            onToast={showToast}
           />
         )}
 

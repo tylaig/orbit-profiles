@@ -20,6 +20,8 @@ interface RunningEntry {
   profileId: string;
   child: ChildProcess;
   startedAt: string;
+  debugPort?: number;
+  wsEndpoint?: string;
 }
 
 const CACHE_SUBDIRS = [
@@ -69,7 +71,52 @@ export class BrowserManager {
       profileId: entry.profileId,
       pid: entry.child.pid || 0,
       startedAt: entry.startedAt,
+      debugPort: entry.debugPort,
+      wsEndpoint: entry.wsEndpoint,
     }));
+  }
+
+  public getRunningEntry(profileId: string): RunningProfileInfo | undefined {
+    const entry = this.running.get(profileId);
+    if (!entry) return undefined;
+    return {
+      profileId: entry.profileId,
+      pid: entry.child.pid || 0,
+      startedAt: entry.startedAt,
+      debugPort: entry.debugPort,
+      wsEndpoint: entry.wsEndpoint,
+    };
+  }
+
+  private findFreePort(): Promise<number> {
+    return new Promise((resolve, reject) => {
+      const server = net.createServer();
+      server.unref();
+      server.on('error', reject);
+      server.listen(0, '127.0.0.1', () => {
+        const addr = server.address();
+        const port = addr && typeof addr === 'object' ? addr.port : 0;
+        server.close(() => resolve(port));
+      });
+    });
+  }
+
+  private async fetchWsEndpoint(port: number, retries = 15): Promise<string | undefined> {
+    for (let i = 0; i < retries; i++) {
+      try {
+        const res = await fetch(`http://127.0.0.1:${port}/json/version`, {
+          signal: AbortSignal.timeout(800),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { webSocketDebuggerUrl?: string };
+          if (data.webSocketDebuggerUrl) return data.webSocketDebuggerUrl;
+        }
+      } catch {
+        // wait and retry while Chrome finishes starting
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    return undefined;
   }
 
   public isRunning(profileId: string): boolean {
@@ -313,12 +360,19 @@ chrome.webRequest.onAuthRequired.addListener(
     }
   }
 
-  public launchProfile(
+  public async launchProfile(
     profileId: string,
-    extraUrls?: string[]
-  ): { ok: boolean; pid?: number; error?: string } {
-    if (this.running.has(profileId)) {
-      return { ok: true, pid: this.running.get(profileId)!.child.pid };
+    extraUrls?: string[],
+    opts?: { remoteDebugging?: boolean }
+  ): Promise<{ ok: boolean; pid?: number; debugPort?: number; wsEndpoint?: string; error?: string }> {
+    const existing = this.running.get(profileId);
+    if (existing) {
+      return {
+        ok: true,
+        pid: existing.child.pid,
+        debugPort: existing.debugPort,
+        wsEndpoint: existing.wsEndpoint,
+      };
     }
 
     const profile = this.db.getProfile(profileId);
@@ -433,6 +487,19 @@ chrome.webRequest.onAuthRequired.addListener(
       args.push('https://www.google.com');
     }
 
+    let debugPort: number | undefined;
+    if (opts?.remoteDebugging) {
+      try {
+        debugPort = await this.findFreePort();
+        if (debugPort > 0) {
+          args.push(`--remote-debugging-port=${debugPort}`);
+          args.push('--remote-debugging-address=127.0.0.1');
+        }
+      } catch {
+        debugPort = undefined;
+      }
+    }
+
     const env: NodeJS.ProcessEnv = { ...process.env };
     if (effectiveTimezone.trim()) {
       env.TZ = effectiveTimezone.trim();
@@ -446,9 +513,18 @@ chrome.webRequest.onAuthRequired.addListener(
       });
 
       const startedAt = new Date().toISOString();
-      this.running.set(profileId, { profileId, child, startedAt });
+      const entry: RunningEntry = { profileId, child, startedAt, debugPort };
+      this.running.set(profileId, entry);
       this.db.updateProfile(profileId, { lastLaunchedAt: startedAt });
-      this.db.logActivity('launch', profile.name, proxy ? `Via ${proxy.type.toUpperCase()}://${proxy.host}:${proxy.port}` : 'Conexão direta');
+      this.db.logActivity(
+        'launch',
+        profile.name,
+        proxy
+          ? `Via ${proxy.type.toUpperCase()}://${proxy.host}:${proxy.port}${debugPort ? ` • CDP :${debugPort}` : ''}`
+          : debugPort
+            ? `Conexão direta • CDP :${debugPort}`
+            : 'Conexão direta'
+      );
       this.onChange(this.getRunningList());
 
       child.on('exit', () => {
@@ -467,13 +543,61 @@ chrome.webRequest.onAuthRequired.addListener(
         this.onChange(this.getRunningList());
       });
 
-      return { ok: true, pid: child.pid };
+      let wsEndpoint: string | undefined;
+      if (debugPort) {
+        wsEndpoint = await this.fetchWsEndpoint(debugPort);
+        entry.wsEndpoint = wsEndpoint;
+        this.onChange(this.getRunningList());
+      }
+
+      return { ok: true, pid: child.pid, debugPort, wsEndpoint };
     } catch (err) {
       return {
         ok: false,
         error: err instanceof Error ? err.message : 'Falha ao iniciar o Google Chrome.',
       };
     }
+  }
+
+  public async runCookieRobot(
+    profileId: string,
+    urls: string[],
+    staySecondsPerSite = 6
+  ): Promise<{ ok: boolean; visitedCount: number; message: string }> {
+    const cleanUrls = urls
+      .map((u) => u.trim())
+      .filter((u) => /^https?:\/\//i.test(u));
+    if (cleanUrls.length === 0) {
+      return { ok: false, visitedCount: 0, message: 'Informe pelo menos uma URL válida (http/https).' };
+    }
+    const profile = this.db.getProfile(profileId);
+    if (!profile) {
+      return { ok: false, visitedCount: 0, message: 'Perfil não encontrado.' };
+    }
+    if (this.running.has(profileId)) {
+      return { ok: false, visitedCount: 0, message: 'Feche este perfil antes de iniciar o Cookie Robot.' };
+    }
+
+    const launch = await this.launchProfile(profileId, cleanUrls);
+    if (!launch.ok) {
+      return { ok: false, visitedCount: 0, message: launch.error || 'Falha ao abrir o navegador.' };
+    }
+
+    const waitMs = Math.max(3, Math.min(30, staySecondsPerSite)) * 1000 * Math.min(cleanUrls.length, 6);
+    await new Promise((r) => setTimeout(r, waitMs));
+    this.stopProfile(profileId);
+    this.db.updateProfile(profileId, { accountStatus: profile.accountStatus === 'banned' ? 'banned' : 'active' });
+    this.db.logActivity(
+      'launch',
+      profile.name,
+      `Cookie Robot concluído (${cleanUrls.length} sites)`
+    );
+
+    return {
+      ok: true,
+      visitedCount: cleanUrls.length,
+      message: `Aquecimento concluído em "${profile.name}" (${cleanUrls.length} site(s) visitados e cookies salvos).`,
+    };
   }
 
   public stopProfile(profileId: string): { ok: boolean; error?: string } {

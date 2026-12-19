@@ -6,6 +6,7 @@ import { BrowserManager } from './services/browserManager';
 import { BackupManager } from './services/backupManager';
 import { SupabaseService } from './services/supabaseService';
 import { ChromeImporter } from './services/chromeImporter';
+import { LocalApiServer } from './services/localApiServer';
 import {
   AppSettings,
   BrowserProfile,
@@ -26,6 +27,34 @@ let browserManager: BrowserManager;
 let backupManager: BackupManager;
 let supabaseService: SupabaseService;
 let chromeImporter: ChromeImporter;
+let localApiServer: LocalApiServer;
+let scheduledBackupTimer: NodeJS.Timeout | null = null;
+
+function startScheduledBackupLoop(): void {
+  if (scheduledBackupTimer) clearInterval(scheduledBackupTimer);
+  scheduledBackupTimer = setInterval(async () => {
+    try {
+      const state = dbService.getState();
+      const hours = Number(state.settings.scheduledBackupHours || 0);
+      if (hours <= 0) return;
+      const last = state.settings.lastScheduledBackupAt
+        ? new Date(state.settings.lastScheduledBackupAt).getTime()
+        : 0;
+      if (Date.now() - last < hours * 3600 * 1000) return;
+
+      for (const prof of state.profiles) {
+        if (browserManager.isRunning(prof.id)) continue;
+        const res = backupManager.backupProfile(prof.id);
+        if (res.ok && res.backup && supabaseService.isAuthenticated()) {
+          await supabaseService.uploadBackupToSupabase(res.backup.id).catch(() => {});
+        }
+      }
+      dbService.updateSettings({ lastScheduledBackupAt: new Date().toISOString() });
+    } catch {
+      // keep loop resilient
+    }
+  }, 5 * 60 * 1000);
+}
 
 function getIconPath(): string {
   return path.join(__dirname, '..', '..', 'build', 'icon.png');
@@ -198,24 +227,44 @@ function registerIpcHandlers(): void {
   );
 
   // Browser runtime
-  ipcMain.handle('orbit:launch-profile', async (_e, id: string, extraUrls?: string[]) => {
-    if (supabaseService.isAuthenticated()) {
-      const lock = await supabaseService.acquireProfileLock(id);
-      if (!lock.ok && lock.warning) {
-        return { ok: false, error: lock.warning };
-      }
-      // Auto-pull latest cloud session if local dir is empty and cloud backup exists
-      const state = dbService.getState();
-      const prof = dbService.getProfile(id);
-      if (state.settings.supabase?.autoSyncOnLaunch && prof?.latestCloudBackupPath) {
-        const localDir = dbService.getProfileDataDir(id);
-        const hasLocalDefault = fs.existsSync(path.join(localDir, 'Default'));
-        if (!hasLocalDefault) {
-          await supabaseService.pullProfileSessionFromSupabase(id, true).catch(() => {});
+  ipcMain.handle(
+    'orbit:launch-profile',
+    async (_e, id: string, extraUrls?: string[], opts?: { remoteDebugging?: boolean }) => {
+      if (supabaseService.isAuthenticated()) {
+        const lock = await supabaseService.acquireProfileLock(id);
+        if (!lock.ok && lock.warning) {
+          return { ok: false, error: lock.warning };
+        }
+        // Auto-pull latest cloud session if local dir is empty and cloud backup exists
+        const state = dbService.getState();
+        const prof = dbService.getProfile(id);
+        if (state.settings.supabase?.autoSyncOnLaunch && prof?.latestCloudBackupPath) {
+          const localDir = dbService.getProfileDataDir(id);
+          const hasLocalDefault = fs.existsSync(path.join(localDir, 'Default'));
+          if (!hasLocalDefault) {
+            await supabaseService.pullProfileSessionFromSupabase(id, true).catch(() => {});
+          }
         }
       }
+      return browserManager.launchProfile(id, extraUrls, opts);
     }
-    return browserManager.launchProfile(id, extraUrls);
+  );
+  ipcMain.handle(
+    'orbit:run-cookie-robot',
+    async (_e, profileId: string, urls: string[], staySecondsPerSite: number) =>
+      browserManager.runCookieRobot(profileId, urls, staySecondsPerSite)
+  );
+  ipcMain.handle('orbit:local-api-status', () => localApiServer.getStatus());
+  ipcMain.handle('orbit:local-api-restart', async (_e, enabled: boolean, port: number) => {
+    const cleanPort = Math.max(1024, Math.min(65535, Number(port) || 30325));
+    dbService.updateSettings({ localApiEnabled: enabled, localApiPort: cleanPort });
+    if (!enabled) {
+      localApiServer.stop();
+      return { ok: true, running: false, port: cleanPort, url: `http://127.0.0.1:${cleanPort}` };
+    }
+    const res = await localApiServer.start(cleanPort);
+    const st = localApiServer.getStatus();
+    return { ok: res.ok, running: st.running, port: st.port, url: st.url, error: res.error };
   });
   ipcMain.handle('orbit:stop-profile', async (_e, id: string) => {
     const res = browserManager.stopProfile(id);
@@ -524,6 +573,13 @@ if (!gotTheLock) {
     }
   );
 
+  localApiServer = new LocalApiServer(dbService, browserManager, backupManager);
+  const initialSettings = dbService.getState().settings;
+  if (initialSettings.localApiEnabled !== false) {
+    localApiServer.start(initialSettings.localApiPort || 30325).catch(() => {});
+  }
+  startScheduledBackupLoop();
+
   registerIpcHandlers();
   createWindow();
   createTray();
@@ -540,6 +596,8 @@ if (!gotTheLock) {
 
 app.on('before-quit', () => {
   isQuitting = true;
+  if (scheduledBackupTimer) clearInterval(scheduledBackupTimer);
+  localApiServer?.stop();
 });
 
 app.on('window-all-closed', () => {

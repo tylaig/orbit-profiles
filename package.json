@@ -1,6 +1,6 @@
 {
   "name": "orbit-profiles",
-  "version": "5.0.0",
+  "version": "5.1.0",
   "description": "Plataforma profissional de navegadores multiperfis, projetos, proxies e backup em nuvem estilo Google.",
   "main": "dist-electron/electron/main.js",
   "author": "Orbit Profiles",

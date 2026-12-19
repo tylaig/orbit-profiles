@@ -178,6 +178,11 @@ export interface AppSettings {
   defaultTimezone: string;
   appLockEnabled?: boolean;
   appLockPinHash?: string;
+  localApiEnabled?: boolean;
+  localApiPort?: number;
+  localApiToken?: string;
+  scheduledBackupHours?: number;
+  lastScheduledBackupAt?: string;
   cloudSync: CloudSyncConfig;
   supabase?: SupabaseSettings;
 }
@@ -195,6 +200,14 @@ export interface RunningProfileInfo {
   profileId: string;
   pid: number;
   startedAt: string;
+  debugPort?: number;
+  wsEndpoint?: string;
+}
+
+export interface CookieRobotResult {
+  ok: boolean;
+  visitedCount: number;
+  message: string;
 }
 
 export interface ProxyTestResult {
@@ -318,8 +331,19 @@ export interface OrbitAPI {
   clearProfileCache: (id: string) => Promise<{ ok: boolean; freedBytes: number; error?: string }>;
 
   // Browser runtime
-  launchProfile: (id: string, extraUrls?: string[]) => Promise<{ ok: boolean; pid?: number; error?: string }>;
+  launchProfile: (
+    id: string,
+    extraUrls?: string[],
+    opts?: { remoteDebugging?: boolean }
+  ) => Promise<{ ok: boolean; pid?: number; debugPort?: number; wsEndpoint?: string; error?: string }>;
   stopProfile: (id: string) => Promise<{ ok: boolean; error?: string }>;
+  runCookieRobot: (
+    profileId: string,
+    urls: string[],
+    staySecondsPerSite: number
+  ) => Promise<CookieRobotResult>;
+  getLocalApiStatus: () => Promise<{ running: boolean; port: number; url: string; token: string }>;
+  restartLocalApi: (enabled: boolean, port: number) => Promise<{ ok: boolean; running: boolean; port: number; url: string; error?: string }>;
   onRunningChanged: (callback: (running: RunningProfileInfo[]) => void) => () => void;
 
   // Proxies
