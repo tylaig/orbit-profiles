@@ -34,7 +34,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
   const [loading, setLoading] = useState(false);
 
   const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteRole, setInviteRole] = useState<'admin' | 'member'>('member');
+  const [inviteRole, setInviteRole] = useState<'admin' | 'member' | 'starter'>('member');
   const [allProjectsAccess, setAllProjectsAccess] = useState(true);
   const [selectedProjIds, setSelectedProjIds] = useState<Set<string>>(new Set());
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -194,9 +194,10 @@ export const TeamView: React.FC<TeamViewProps> = ({
             <NativeSelect
               dark={dark}
               value={inviteRole}
-              onChange={(val) => setInviteRole(val as 'admin' | 'member')}
+              onChange={(val) => setInviteRole(val as 'admin' | 'member' | 'starter')}
               options={[
-                { value: 'member', label: 'Operador', sublabel: 'Perfis dos projetos liberados', dotColor: '#1E8E3E' },
+                { value: 'starter', label: 'Somente Abrir', sublabel: 'Apenas abre perfis atribuídos', dotColor: '#9334E6' },
+                { value: 'member', label: 'Operador', sublabel: 'Cria, edita e abre perfis', dotColor: '#1E8E3E' },
                 { value: 'admin', label: 'Administrador', sublabel: 'Gerencia equipe e projetos', dotColor: '#0B57D0' },
               ]}
             />

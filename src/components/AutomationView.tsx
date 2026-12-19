@@ -63,8 +63,9 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
   const [staySeconds, setStaySeconds] = useState(6);
   const [runningRobot, setRunningRobot] = useState(false);
 
-  // Scheduled backup
+  // Scheduled backup & idle close
   const [backupHours, setBackupHours] = useState(String(settings.scheduledBackupHours || 0));
+  const [idleMinutes, setIdleMinutes] = useState(String(settings.autoCloseIdleMinutes || 0));
 
   useEffect(() => {
     api.getLocalApiStatus().then((st) => {
@@ -438,9 +439,36 @@ curl -X POST -H "X-Orbit-Token: ${apiStatus.token}" \\
                 }}
                 options={[
                   { value: '0', label: 'Desativado', sublabel: 'Apenas manual ou ao fechar' },
-                  { value: '6', label: 'A cada 6 horas', sublabel: 'Backup express incremental' },
-                  { value: '12', label: 'A cada 12 horas', sublabel: 'Backup express incremental' },
-                  { value: '24', label: 'Diário (24 horas)', sublabel: 'Backup express incremental' },
+                  { value: '6', label: 'A cada 6 horas', sublabel: 'Backup express incremental (mantém últimos 7)' },
+                  { value: '12', label: 'A cada 12 horas', sublabel: 'Backup express incremental (mantém últimos 7)' },
+                  { value: '24', label: 'Diário (24 horas)', sublabel: 'Backup express incremental (mantém últimos 7)' },
+                ]}
+              />
+            </div>
+
+            <div>
+              <label className="block text-[12.5px] font-medium mb-1.5 opacity-80">
+                Auto-fechar perfis abertos após tempo limite (economia de RAM)
+              </label>
+              <NativeSelect
+                dark={dark}
+                value={idleMinutes}
+                onChange={async (val) => {
+                  setIdleMinutes(val);
+                  await onUpdateSettings({ autoCloseIdleMinutes: Number(val) });
+                  onToast(
+                    'success',
+                    Number(val) > 0
+                      ? `Perfis abertos serão fechados automaticamente após ${val} minutos.`
+                      : 'Fechamento automático desativado.'
+                  );
+                }}
+                options={[
+                  { value: '0', label: 'Desativado', sublabel: 'Manter navegadores abertos indefinidamente' },
+                  { value: '30', label: '30 minutos', sublabel: 'Ideal para operações rápidas' },
+                  { value: '60', label: '1 hora', sublabel: 'Libera RAM automaticamente' },
+                  { value: '120', label: '2 horas', sublabel: 'Equilíbrio entre uso e memória' },
+                  { value: '240', label: '4 horas', sublabel: 'Sessões longas' },
                 ]}
               />
             </div>

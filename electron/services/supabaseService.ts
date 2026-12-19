@@ -777,7 +777,7 @@ export class SupabaseService {
 
   public async inviteTeamMember(
     email: string,
-    role: 'admin' | 'member',
+    role: 'admin' | 'member' | 'starter',
     allowedProjectIds: string[] | null
   ): Promise<{ ok: boolean; message: string }> {
     const client = this.getClient();

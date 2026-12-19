@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   ListPlus,
   Activity,
+  RefreshCw,
 } from 'lucide-react';
 import { ProxyConfig, ProxyTestResult, SavedProxy } from '../types/orbit';
 import { getOrbitAPI } from '../lib/api';
@@ -87,6 +88,8 @@ export const ProxiesView: React.FC<ProxiesViewProps> = ({
   const [port, setPort] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [rotationUrl, setRotationUrl] = useState('');
+  const [rotatingId, setRotatingId] = useState<string | null>(null);
   const [country, setCountry] = useState('BR');
   const [saving, setSaving] = useState(false);
 
@@ -118,6 +121,7 @@ export const ProxiesView: React.FC<ProxiesViewProps> = ({
         port: Number(port),
         username: username.trim() || undefined,
         password: password.trim() || undefined,
+        rotationUrl: rotationUrl.trim() || undefined,
         country: country.trim() || undefined,
         lastStatus: 'unknown',
       });
@@ -126,6 +130,7 @@ export const ProxiesView: React.FC<ProxiesViewProps> = ({
       setPort('');
       setUsername('');
       setPassword('');
+      setRotationUrl('');
     } finally {
       setSaving(false);
     }
@@ -435,7 +440,7 @@ export const ProxiesView: React.FC<ProxiesViewProps> = ({
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-              <div className="md:col-span-4">
+              <div className="md:col-span-3">
                 <label className="block text-[12px] font-medium mb-1 opacity-75">Usuário (opcional)</label>
                 <input
                   type="text"
@@ -445,7 +450,7 @@ export const ProxiesView: React.FC<ProxiesViewProps> = ({
                   className={inputClass}
                 />
               </div>
-              <div className="md:col-span-4">
+              <div className="md:col-span-3">
                 <label className="block text-[12px] font-medium mb-1 opacity-75">Senha (opcional)</label>
                 <input
                   type="password"
@@ -455,14 +460,26 @@ export const ProxiesView: React.FC<ProxiesViewProps> = ({
                   className={inputClass}
                 />
               </div>
-              <div className="md:col-span-4 flex justify-end">
+              <div className="md:col-span-4">
+                <label className="block text-[12px] font-medium mb-1 opacity-75">
+                  Link de Rotação de IP (opcional)
+                </label>
+                <input
+                  type="url"
+                  value={rotationUrl}
+                  onChange={(e) => setRotationUrl(e.target.value)}
+                  placeholder="https://api.proxy.com/rotate?key=..."
+                  className={`${inputClass} font-mono text-[12px]`}
+                />
+              </div>
+              <div className="md:col-span-2 flex justify-end">
                 <button
                   type="submit"
                   disabled={saving}
-                  className="flex items-center gap-2 px-6 py-2.5 rounded-full text-[13.5px] font-semibold bg-[#0B57D0] text-white hover:bg-[#0842A0] cursor-pointer transition-colors"
+                  className="w-full flex items-center justify-center gap-2 px-5 py-2.5 rounded-full text-[13.5px] font-semibold bg-[#0B57D0] text-white hover:bg-[#0842A0] cursor-pointer transition-colors"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>{saving ? 'Salvando...' : 'Salvar Proxy'}</span>
+                  <span>{saving ? 'Salvando...' : 'Salvar'}</span>
                 </button>
               </div>
             </div>
@@ -558,6 +575,30 @@ export const ProxiesView: React.FC<ProxiesViewProps> = ({
                     </td>
                     <td className="py-3.5 px-5 text-right">
                       <div className="inline-flex items-center gap-2">
+                        {proxy.rotationUrl && (
+                          <button
+                            onClick={async () => {
+                              setRotatingId(proxy.id);
+                              try {
+                                const res = await getOrbitAPI().rotateProxyIp(proxy.id);
+                                setBulkFeedback(res.message);
+                                await onRefresh();
+                              } finally {
+                                setRotatingId(null);
+                              }
+                            }}
+                            disabled={rotatingId === proxy.id}
+                            title="Acionar URL de rotação e atualizar IP"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-semibold bg-[#E8F0FE] text-[#0B57D0] hover:bg-[#D3E3FD] dark:bg-[#004A77] dark:text-[#C2E7FF] cursor-pointer disabled:opacity-50"
+                          >
+                            {rotatingId === proxy.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <RefreshCw className="w-3.5 h-3.5" />
+                            )}
+                            <span>Trocar IP</span>
+                          </button>
+                        )}
                         <button
                           onClick={() => handleTest(proxy)}
                           className={`px-3.5 py-1.5 rounded-full text-[12px] font-medium border cursor-pointer ${

@@ -284,6 +284,11 @@ function createWebFallbackAPI(): OrbitAPI {
       if (!proxy.host || !proxy.port) return { ok: false, error: 'Informe host e porta.' };
       return { ok: true, latencyMs: 42, ip: '187.45.12.90', country: 'Brazil', countryCode: 'BR', city: 'São Paulo', timezone: 'America/Sao_Paulo' };
     },
+    rotateProxyIp: async () => ({
+      ok: true,
+      ip: '187.45.12.99',
+      message: 'Modo preview: IP rotacionado simulado.',
+    }),
 
     backupProfile: async (id) => {
       const prof = db.profiles.find((p) => p.id === id);

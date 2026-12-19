@@ -73,11 +73,77 @@ export class BrowserManager {
         const statm = fs.readFileSync(`/proc/${pid}/statm`, 'utf-8').trim().split(/\s+/);
         const rssPages = Number(statm[1] || 0);
         if (rssPages > 0) return Math.round((rssPages * 4096) / (1024 * 1024));
+      } else if (process.platform === 'win32') {
+        const out = execFileSync(
+          'tasklist',
+          ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'],
+          { encoding: 'utf-8', timeout: 1500 }
+        );
+        const match = out.match(/"([\d.,\s]+)\s*K"/i);
+        if (match) {
+          const kb = Number(match[1].replace(/[^\d]/g, ''));
+          if (kb > 0) return Math.round(kb / 1024);
+        }
       }
     } catch {
       // process may have just exited
     }
     return undefined;
+  }
+
+  public async rotateProxyIp(
+    proxyId: string
+  ): Promise<{ ok: boolean; ip?: string; message: string }> {
+    const proxy = this.db.getProxyById(proxyId);
+    if (!proxy) return { ok: false, message: 'Proxy não encontrado.' };
+    if (!proxy.rotationUrl || !/^https?:\/\//i.test(proxy.rotationUrl.trim())) {
+      return { ok: false, message: 'Este proxy não possui URL de rotação configurada.' };
+    }
+    try {
+      const res = await fetch(proxy.rotationUrl.trim(), {
+        method: 'GET',
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!res.ok) {
+        return { ok: false, message: `Endpoint de rotação retornou HTTP ${res.status}.` };
+      }
+      // Wait briefly for the new exit IP to become active, then re-test proxy
+      await new Promise((r) => setTimeout(r, 2000));
+      const tested = await this.testProxy({
+        type: proxy.type,
+        host: proxy.host,
+        port: proxy.port,
+        username: proxy.username,
+        password: proxy.password,
+      });
+      if (tested.ok) {
+        this.db.updateProxy(proxy.id, {
+          lastStatus: 'ok',
+          latencyMs: tested.latencyMs,
+          publicIp: tested.ip || proxy.publicIp,
+          city: tested.city || proxy.city,
+          country: tested.country || proxy.country,
+          timezone: tested.timezone || proxy.timezone,
+          lastTestedAt: new Date().toISOString(),
+        });
+        return {
+          ok: true,
+          ip: tested.ip,
+          message: tested.ip
+            ? `IP rotacionado com sucesso! Novo IP: ${tested.ip}${tested.city ? ` (${tested.city})` : ''}.`
+            : 'IP rotacionado e proxy online!',
+        };
+      }
+      return {
+        ok: true,
+        message: 'Comando de rotação enviado com sucesso (aguarde alguns segundos e teste o proxy).',
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        message: `Falha ao rotacionar IP: ${err instanceof Error ? err.message : 'erro de rede'}`,
+      };
+    }
   }
 
   public getRunningList(): RunningProfileInfo[] {

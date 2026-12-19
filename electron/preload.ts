@@ -57,6 +57,7 @@ const api: OrbitAPI = {
     ipcRenderer.invoke('orbit:update-proxy', id, patch),
   deleteProxy: (id: string) => ipcRenderer.invoke('orbit:delete-proxy', id),
   testProxy: (proxy: ProxyConfig) => ipcRenderer.invoke('orbit:test-proxy', proxy),
+  rotateProxyIp: (proxyId: string) => ipcRenderer.invoke('orbit:rotate-proxy-ip', proxyId),
 
   // Backups & Cloud Sync
   backupProfile: (id: string, saveAs?: boolean) =>
@@ -107,7 +108,7 @@ const api: OrbitAPI = {
 
   // Team & RBAC
   listTeamMembers: () => ipcRenderer.invoke('orbit:team-list'),
-  inviteTeamMember: (email: string, role: 'admin' | 'member', allowedProjectIds: string[] | null) =>
+  inviteTeamMember: (email: string, role: 'admin' | 'member' | 'starter', allowedProjectIds: string[] | null) =>
     ipcRenderer.invoke('orbit:team-invite', email, role, allowedProjectIds),
   removeTeamMember: (memberId: string) => ipcRenderer.invoke('orbit:team-remove', memberId),
   revokeTeamInvite: (inviteId: string) => ipcRenderer.invoke('orbit:team-revoke-invite', inviteId),

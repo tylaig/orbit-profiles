@@ -16,6 +16,7 @@ export interface SavedProxy {
   port: number;
   username?: string;
   password?: string;
+  rotationUrl?: string;
   country?: string;
   city?: string;
   publicIp?: string;
@@ -183,6 +184,7 @@ export interface AppSettings {
   localApiToken?: string;
   scheduledBackupHours?: number;
   lastScheduledBackupAt?: string;
+  autoCloseIdleMinutes?: number;
   cloudSync: CloudSyncConfig;
   supabase?: SupabaseSettings;
 }
@@ -259,7 +261,7 @@ export interface WorkspaceMember {
   workspaceId: string;
   userId: string;
   userEmail: string;
-  role: 'owner' | 'admin' | 'member';
+  role: 'owner' | 'admin' | 'member' | 'starter';
   allowedProjectIds: string[] | null;
   createdAt: string;
 }
@@ -268,7 +270,7 @@ export interface WorkspaceInvite {
   id: string;
   workspaceId: string;
   email: string;
-  role: 'admin' | 'member';
+  role: 'admin' | 'member' | 'starter';
   allowedProjectIds: string[] | null;
   createdAt: string;
 }
@@ -352,6 +354,7 @@ export interface OrbitAPI {
   updateProxy: (id: string, patch: Partial<SavedProxy>) => Promise<SavedProxy>;
   deleteProxy: (id: string) => Promise<{ ok: boolean }>;
   testProxy: (proxy: ProxyConfig) => Promise<ProxyTestResult>;
+  rotateProxyIp: (proxyId: string) => Promise<{ ok: boolean; ip?: string; message: string }>;
 
   // Backups & Cloud Sync
   backupProfile: (id: string, saveAs?: boolean) => Promise<{ ok: boolean; backup?: BackupRecord; error?: string }>;
@@ -382,7 +385,7 @@ export interface OrbitAPI {
 
   // Team & RBAC
   listTeamMembers: () => Promise<{ ok: boolean; members: WorkspaceMember[]; invites: WorkspaceInvite[]; error?: string }>;
-  inviteTeamMember: (email: string, role: 'admin' | 'member', allowedProjectIds: string[] | null) => Promise<{ ok: boolean; message: string }>;
+  inviteTeamMember: (email: string, role: 'admin' | 'member' | 'starter', allowedProjectIds: string[] | null) => Promise<{ ok: boolean; message: string }>;
   removeTeamMember: (memberId: string) => Promise<{ ok: boolean; message?: string }>;
   revokeTeamInvite: (inviteId: string) => Promise<{ ok: boolean }>;
 

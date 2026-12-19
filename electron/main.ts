@@ -29,6 +29,30 @@ let supabaseService: SupabaseService;
 let chromeImporter: ChromeImporter;
 let localApiServer: LocalApiServer;
 let scheduledBackupTimer: NodeJS.Timeout | null = null;
+let idleCloseTimer: NodeJS.Timeout | null = null;
+
+function startIdleAutoCloseLoop(): void {
+  if (idleCloseTimer) clearInterval(idleCloseTimer);
+  idleCloseTimer = setInterval(() => {
+    try {
+      const mins = Number(dbService.getState().settings.autoCloseIdleMinutes || 0);
+      if (mins <= 0) return;
+      const limitMs = mins * 60 * 1000;
+      const now = Date.now();
+      for (const r of browserManager.getRunningList()) {
+        const started = new Date(r.startedAt).getTime();
+        if (started > 0 && now - started >= limitMs) {
+          browserManager.stopProfile(r.profileId);
+          if (supabaseService.isAuthenticated()) {
+            supabaseService.releaseProfileLock(r.profileId).catch(() => {});
+          }
+        }
+      }
+    } catch {
+      // keep loop resilient
+    }
+  }, 60 * 1000);
+}
 
 function startScheduledBackupLoop(): void {
   if (scheduledBackupTimer) clearInterval(scheduledBackupTimer);
@@ -314,6 +338,9 @@ function registerIpcHandlers(): void {
     return { ok: true };
   });
   ipcMain.handle('orbit:test-proxy', (_e, proxy: ProxyConfig) => browserManager.testProxy(proxy));
+  ipcMain.handle('orbit:rotate-proxy-ip', (_e, proxyId: string) =>
+    browserManager.rotateProxyIp(proxyId)
+  );
 
   // Backups & Cloud Sync
   ipcMain.handle('orbit:backup-profile', async (_e, id: string, saveAs?: boolean) => {
@@ -422,7 +449,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle('orbit:team-list', () => supabaseService.listTeamMembers());
   ipcMain.handle(
     'orbit:team-invite',
-    (_e, email: string, role: 'admin' | 'member', allowedProjectIds: string[] | null) =>
+    (_e, email: string, role: 'admin' | 'member' | 'starter', allowedProjectIds: string[] | null) =>
       supabaseService.inviteTeamMember(email, role, allowedProjectIds)
   );
   ipcMain.handle('orbit:team-remove', (_e, memberId: string) =>
@@ -615,6 +642,7 @@ if (!gotTheLock) {
     localApiServer.start(initialSettings.localApiPort || 30325).catch(() => {});
   }
   startScheduledBackupLoop();
+  startIdleAutoCloseLoop();
 
   registerIpcHandlers();
   createWindow();
@@ -633,6 +661,7 @@ if (!gotTheLock) {
 app.on('before-quit', () => {
   isQuitting = true;
   if (scheduledBackupTimer) clearInterval(scheduledBackupTimer);
+  if (idleCloseTimer) clearInterval(idleCloseTimer);
   localApiServer?.stop();
 });
 
