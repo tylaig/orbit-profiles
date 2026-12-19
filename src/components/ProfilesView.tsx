@@ -118,6 +118,7 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   const runningSet = useMemo(() => new Set(running.map((r) => r.profileId)), [running]);
+  const runningMap = useMemo(() => new Map(running.map((r) => [r.profileId, r])), [running]);
   const projectMap = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
   const proxyMap = useMemo(() => new Map(proxies.map((p) => [p.id, p])), [proxies]);
 
@@ -893,7 +894,7 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
                               })()}
                               {isRunning && (
                                 <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-[#1E8E3E]/15 text-[#1E8E3E]">
-                                  Aberto
+                                  Aberto{runningMap.get(profile.id)?.memoryMb ? ` • ${runningMap.get(profile.id)?.memoryMb} MB` : ''}
                                 </span>
                               )}
                             </div>

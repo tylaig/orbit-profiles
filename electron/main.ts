@@ -44,7 +44,7 @@ function startScheduledBackupLoop(): void {
 
       for (const prof of state.profiles) {
         if (browserManager.isRunning(prof.id)) continue;
-        const res = backupManager.backupProfile(prof.id);
+        const res = backupManager.backupProfile(prof.id, undefined, true);
         if (res.ok && res.backup && supabaseService.isAuthenticated()) {
           await supabaseService.uploadBackupToSupabase(res.backup.id).catch(() => {});
         }

@@ -99,7 +99,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   dark ? 'bg-[#282A2C] text-[#A8C7FA]' : 'bg-[#D3E3FD] text-[#0B57D0]'
                 }`}
               >
-                v5
+                v1.6
               </span>
             </div>
             <p className={`text-[11.5px] truncate ${dark ? 'text-[#8E918F]' : 'text-[#5F6368]'}`}>

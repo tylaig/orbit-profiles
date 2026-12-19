@@ -202,6 +202,7 @@ export interface RunningProfileInfo {
   startedAt: string;
   debugPort?: number;
   wsEndpoint?: string;
+  memoryMb?: number;
 }
 
 export interface CookieRobotResult {

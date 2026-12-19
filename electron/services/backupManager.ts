@@ -148,6 +148,40 @@ function createS3Client(config: CloudSyncConfig): S3Client {
   });
 }
 
+const SESSION_CRITICAL_REL_PATHS = [
+  'Local State',
+  path.join('Default', 'Network', 'Cookies'),
+  path.join('Default', 'Network', 'Cookies-journal'),
+  path.join('Default', 'Cookies'),
+  path.join('Default', 'Cookies-journal'),
+  path.join('Default', 'Login Data'),
+  path.join('Default', 'Login Data-journal'),
+  path.join('Default', 'Login Data For Account'),
+  path.join('Default', 'Web Data'),
+  path.join('Default', 'Preferences'),
+  path.join('Default', 'Secure Preferences'),
+  path.join('Default', 'Bookmarks'),
+  path.join('Default', 'Google Profile Picture.png'),
+];
+
+function addSessionCriticalFiles(zip: AdmZip, profileDir: string): number {
+  let count = 0;
+  for (const rel of SESSION_CRITICAL_REL_PATHS) {
+    const full = path.join(profileDir, rel);
+    if (!fs.existsSync(full)) continue;
+    try {
+      const stat = fs.statSync(full);
+      if (!stat.isFile()) continue;
+      const zipDir = path.dirname(path.join('user-data', rel)).replace(/\\/g, '/');
+      zip.addLocalFile(full, zipDir);
+      count += 1;
+    } catch {
+      // skip locked transient file
+    }
+  }
+  return count;
+}
+
 export class BackupManager {
   private db: DatabaseService;
 
@@ -157,7 +191,8 @@ export class BackupManager {
 
   public backupProfile(
     profileId: string,
-    customDestinationPath?: string
+    customDestinationPath?: string,
+    incremental = false
   ): { ok: boolean; backup?: BackupRecord; error?: string } {
     try {
       const profile = this.db.getProfile(profileId);
@@ -171,13 +206,16 @@ export class BackupManager {
       const metadata = {
         format: 'orbit-profile-backup',
         version: 2,
+        incremental,
         exportedAt: new Date().toISOString(),
         projectName: project?.name || 'Sem Projeto',
         profile,
       };
 
       zip.addFile('orbit-meta.json', Buffer.from(JSON.stringify(metadata, null, 2), 'utf-8'));
-      const filesAdded = addDirectoryFiltered(zip, profileDir, 'user-data');
+      const filesAdded = incremental
+        ? addSessionCriticalFiles(zip, profileDir)
+        : addDirectoryFiltered(zip, profileDir, 'user-data');
       if (filesAdded === 0) {
         return {
           ok: false,

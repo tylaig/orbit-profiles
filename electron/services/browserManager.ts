@@ -66,6 +66,20 @@ export class BrowserManager {
     this.onProfileClosed = onProfileClosed;
   }
 
+  private getProcessMemoryMb(pid?: number): number | undefined {
+    if (!pid || pid <= 0) return undefined;
+    try {
+      if (process.platform === 'linux') {
+        const statm = fs.readFileSync(`/proc/${pid}/statm`, 'utf-8').trim().split(/\s+/);
+        const rssPages = Number(statm[1] || 0);
+        if (rssPages > 0) return Math.round((rssPages * 4096) / (1024 * 1024));
+      }
+    } catch {
+      // process may have just exited
+    }
+    return undefined;
+  }
+
   public getRunningList(): RunningProfileInfo[] {
     return Array.from(this.running.values()).map((entry) => ({
       profileId: entry.profileId,
@@ -73,6 +87,7 @@ export class BrowserManager {
       startedAt: entry.startedAt,
       debugPort: entry.debugPort,
       wsEndpoint: entry.wsEndpoint,
+      memoryMb: this.getProcessMemoryMb(entry.child.pid),
     }));
   }
 
