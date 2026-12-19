@@ -25,6 +25,7 @@ import { VaultDrawer } from './components/VaultDrawer';
 import { LockScreen } from './components/LockScreen';
 import { SupabaseModal } from './components/SupabaseModal';
 import { ImportChromeModal } from './components/ImportChromeModal';
+import { BulkEditPatch } from './components/BulkEditModal';
 import { TeamView } from './components/TeamView';
 
 interface ToastMessage {
@@ -109,17 +110,38 @@ export const App: React.FC = () => {
     };
   }, [api, refreshState]);
 
-  // Global Ctrl+K shortcut for Command Palette
+  // Global shortcuts: Ctrl+K (Command Palette) & Ctrl+1..9 (quick-launch pinned/top profiles)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if (!(e.ctrlKey || e.metaKey) || locked) return;
+      if (e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        if (!locked) setCommandOpen((prev) => !prev);
+        setCommandOpen((prev) => !prev);
+        return;
+      }
+      if (/^[1-9]$/.test(e.key) && db && db.profiles.length > 0) {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        const ordered = [...db.profiles].sort(
+          (a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))
+        );
+        const target = ordered[Number(e.key) - 1];
+        if (target) {
+          e.preventDefault();
+          api.launchProfile(target.id).then((res) => {
+            if (res.ok) {
+              showToast('success', `Atalho Ctrl+${e.key}: "${target.name}" aberto.`);
+              refreshState();
+            } else {
+              showToast('error', res.error || 'Falha ao abrir perfil.');
+            }
+          });
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [locked]);
+  }, [locked, db, api, refreshState]);
 
   const dark = db?.settings.theme === 'dark';
 
@@ -612,6 +634,53 @@ export const App: React.FC = () => {
               if (res.message !== 'Importação cancelada.') {
                 showToast(res.ok ? 'success' : 'error', res.message);
               }
+            }}
+            onTogglePin={async (p) => {
+              await api.updateProfile(p.id, { pinned: !p.pinned });
+              await refreshState();
+            }}
+            onCheckFingerprint={async (p) => {
+              const res = await api.launchProfile(p.id, [
+                'https://pixelscan.net/',
+                'https://browserleaks.com/webrtc',
+              ]);
+              if (res.ok) {
+                showToast('success', `Abrindo teste de fingerprint e WebRTC em "${p.name}".`);
+                await refreshState();
+              } else {
+                showToast('error', res.error || 'Falha ao abrir verificação.');
+              }
+            }}
+            onBulkEdit={async (ids: string[], patch: BulkEditPatch) => {
+              if (!db) return;
+              let count = 0;
+              for (const id of ids) {
+                const existing = db.profiles.find((pr) => pr.id === id);
+                if (!existing) continue;
+                const next: Partial<BrowserProfile> = {};
+                if (patch.projectId) next.projectId = patch.projectId;
+                if (patch.accountStatus) next.accountStatus = patch.accountStatus;
+                if (patch.proxyMode === 'none') {
+                  next.proxyMode = 'none';
+                  next.savedProxyId = undefined;
+                } else if (patch.proxyMode === 'saved' && patch.savedProxyId) {
+                  next.proxyMode = 'saved';
+                  next.savedProxyId = patch.savedProxyId;
+                }
+                if (patch.addTags && patch.addTags.length > 0) {
+                  next.tags = Array.from(new Set([...(existing.tags || []), ...patch.addTags]));
+                }
+                if (patch.webrtcProtection !== undefined) {
+                  next.webrtcProtection = patch.webrtcProtection;
+                }
+                if (patch.autoGeoFromProxy !== undefined) {
+                  next.autoGeoFromProxy = patch.autoGeoFromProxy;
+                }
+                await api.updateProfile(id, next);
+                count++;
+              }
+              await refreshState();
+              showToast('success', `${count} perfil(is) atualizado(s) em lote!`);
             }}
             onBulkAction={handleBulkAction}
           />

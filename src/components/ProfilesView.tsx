@@ -27,14 +27,20 @@ import {
   CloudDownload,
   Cookie,
   Lock,
+  Star,
+  ShieldCheck,
+  Layers,
 } from 'lucide-react';
 import {
   BrowserProfile,
+  ProfileAccountStatus,
   Project,
   RunningProfileInfo,
   SavedProxy,
 } from '../types/orbit';
 import { formatBytes, formatRelativeDate, getInitials } from '../lib/format';
+import { ACCOUNT_STATUSES, getAccountStatusMeta } from '../lib/status';
+import { BulkEditModal, BulkEditPatch } from './BulkEditModal';
 
 interface ProfilesViewProps {
   dark: boolean;
@@ -61,6 +67,9 @@ interface ProfilesViewProps {
   onPullCloudSession: (profile: BrowserProfile) => void;
   onExportCookies: (profile: BrowserProfile) => void;
   onImportCookies: (profile: BrowserProfile) => void;
+  onTogglePin: (profile: BrowserProfile) => void;
+  onCheckFingerprint: (profile: BrowserProfile) => void;
+  onBulkEdit: (selectedIds: string[], patch: BulkEditPatch) => Promise<void>;
   onBulkAction: (
     action: 'launch' | 'stop' | 'backup' | 'clear_cache' | 'delete',
     selectedIds: string[]
@@ -92,11 +101,16 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
   onPullCloudSession,
   onExportCookies,
   onImportCookies,
+  onTogglePin,
+  onCheckFingerprint,
+  onBulkEdit,
   onBulkAction,
 }) => {
   const [search, setSearch] = useState('');
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
-  const [filterChip, setFilterChip] = useState<'all' | 'running' | 'proxy' | 'backedup'>('all');
+  const [filterChip, setFilterChip] = useState<'all' | 'pinned' | 'running' | 'proxy' | 'backedup'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | ProfileAccountStatus>('all');
+  const [bulkEditOpen, setBulkEditOpen] = useState(false);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
@@ -117,21 +131,25 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return profiles.filter((p) => {
-      if (filterChip === 'running' && !runningSet.has(p.id)) return false;
-      if (filterChip === 'proxy' && p.proxyMode === 'none') return false;
-      if (filterChip === 'backedup' && !p.lastBackupAt) return false;
-      if (!q) return true;
-      const proj = projectMap.get(p.projectId);
-      return (
-        p.name.toLowerCase().includes(q) ||
-        (p.accountEmail || '').toLowerCase().includes(q) ||
-        (p.notes || '').toLowerCase().includes(q) ||
-        (p.tags || []).some((t) => t.toLowerCase().includes(q)) ||
-        (proj?.name || '').toLowerCase().includes(q)
-      );
-    });
-  }, [profiles, search, filterChip, runningSet, projectMap]);
+    return profiles
+      .filter((p) => {
+        if (filterChip === 'pinned' && !p.pinned) return false;
+        if (filterChip === 'running' && !runningSet.has(p.id)) return false;
+        if (filterChip === 'proxy' && p.proxyMode === 'none') return false;
+        if (filterChip === 'backedup' && !p.lastBackupAt) return false;
+        if (statusFilter !== 'all' && (p.accountStatus || 'active') !== statusFilter) return false;
+        if (!q) return true;
+        const proj = projectMap.get(p.projectId);
+        return (
+          p.name.toLowerCase().includes(q) ||
+          (p.accountEmail || '').toLowerCase().includes(q) ||
+          (p.notes || '').toLowerCase().includes(q) ||
+          (p.tags || []).some((t) => t.toLowerCase().includes(q)) ||
+          (proj?.name || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+  }, [profiles, search, filterChip, statusFilter, runningSet, projectMap]);
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
@@ -284,6 +302,12 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
           <button onClick={() => setFilterChip('all')} className={chipClass(filterChip === 'all')}>
             Todos ({profiles.length})
           </button>
+          <button onClick={() => setFilterChip('pinned')} className={chipClass(filterChip === 'pinned')}>
+            <span className="inline-flex items-center gap-1">
+              <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
+              Favoritos
+            </span>
+          </button>
           <button onClick={() => setFilterChip('running')} className={chipClass(filterChip === 'running')}>
             Ativos
           </button>
@@ -293,6 +317,23 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
           <button onClick={() => setFilterChip('backedup')} className={chipClass(filterChip === 'backedup')}>
             Com Backup
           </button>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as 'all' | ProfileAccountStatus)}
+            className={`px-3 py-1.5 rounded-full text-[12.5px] font-medium border outline-none cursor-pointer ${
+              dark
+                ? 'bg-[#1E1F20] border-[#3C4043] text-[#C4C7C5]'
+                : 'bg-white border-[#D2D6DC] text-[#444746]'
+            }`}
+            title="Filtrar por status da conta"
+          >
+            <option value="all">Status: Todos</option>
+            {ACCOUNT_STATUSES.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </select>
 
           <div
             className={`ml-1 flex items-center p-1 rounded-full border ${
@@ -426,18 +467,37 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
                       </div>
 
                       {/* Context Menu Trigger */}
-                      <div className="relative shrink-0">
+                      <div className="flex items-center gap-0.5 shrink-0">
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
-                            setOpenMenuId(openMenuId === profile.id ? null : profile.id);
+                            onTogglePin(profile);
                           }}
+                          title={profile.pinned ? 'Remover dos favoritos' : 'Fixar nos favoritos'}
                           className={`p-1.5 rounded-full cursor-pointer transition-colors ${
                             dark ? 'hover:bg-[#282A2C]' : 'hover:bg-[#F0F4F9]'
                           }`}
                         >
-                          <MoreVertical className="w-4 h-4 opacity-70" />
+                          <Star
+                            className={`w-4 h-4 ${
+                              profile.pinned
+                                ? 'fill-amber-400 text-amber-500'
+                                : 'opacity-35 hover:opacity-80'
+                            }`}
+                          />
                         </button>
+                        <div className="relative">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setOpenMenuId(openMenuId === profile.id ? null : profile.id);
+                            }}
+                            className={`p-1.5 rounded-full cursor-pointer transition-colors ${
+                              dark ? 'hover:bg-[#282A2C]' : 'hover:bg-[#F0F4F9]'
+                            }`}
+                          >
+                            <MoreVertical className="w-4 h-4 opacity-70" />
+                          </button>
 
                         {openMenuId === profile.id && (
                           <div
@@ -467,6 +527,16 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
                             >
                               <KeyRound className="w-4 h-4 opacity-70" />
                               Cofre de Contas & 2FA
+                            </button>
+                            <button
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                onCheckFingerprint(profile);
+                              }}
+                              className="w-full px-3.5 py-2 text-left text-[13px] flex items-center gap-2.5 hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                            >
+                              <ShieldCheck className="w-4 h-4 text-[#1E8E3E]" />
+                              Checar Fingerprint (1 clique)
                             </button>
                             <button
                               onClick={() => {
@@ -561,11 +631,27 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
                             </button>
                           </div>
                         )}
+                        </div>
                       </div>
                     </div>
 
                     {/* Metadata Pills */}
                     <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
+                      {(() => {
+                        const st = getAccountStatusMeta(profile.accountStatus);
+                        return (
+                          <span
+                            className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${st.badgeClass}`}
+                          >
+                            <span
+                              className="w-1.5 h-1.5 rounded-full"
+                              style={{ backgroundColor: st.dotColor }}
+                            />
+                            {st.label}
+                          </span>
+                        );
+                      })()}
+
                       {profile.activeLockEmail && !isRunning && (
                         <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-[#FEF7E0] text-[#B06000]">
                           <Lock className="w-3 h-3" />
@@ -763,11 +849,38 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
                             )}
                           </div>
                           <div className="min-w-0">
-                            <div className="font-semibold flex items-center gap-2">
+                            <div className="font-semibold flex items-center gap-2 flex-wrap">
+                              <button
+                                onClick={() => onTogglePin(profile)}
+                                title={profile.pinned ? 'Remover dos favoritos' : 'Fixar nos favoritos'}
+                                className="cursor-pointer shrink-0"
+                              >
+                                <Star
+                                  className={`w-3.5 h-3.5 ${
+                                    profile.pinned
+                                      ? 'fill-amber-400 text-amber-500'
+                                      : 'opacity-25 hover:opacity-75'
+                                  }`}
+                                />
+                              </button>
                               <span>{profile.name}</span>
+                              {(() => {
+                                const st = getAccountStatusMeta(profile.accountStatus);
+                                return (
+                                  <span
+                                    className={`inline-flex items-center gap-1 text-[10.5px] font-semibold px-2 py-0.5 rounded-full ${st.badgeClass}`}
+                                  >
+                                    <span
+                                      className="w-1.5 h-1.5 rounded-full"
+                                      style={{ backgroundColor: st.dotColor }}
+                                    />
+                                    {st.label}
+                                  </span>
+                                );
+                              })()}
                               {isRunning && (
                                 <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-[#1E8E3E]/15 text-[#1E8E3E]">
-                                  Ativo
+                                  Aberto
                                 </span>
                               )}
                             </div>
@@ -894,6 +1007,13 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
               Parar
             </button>
             <button
+              onClick={() => setBulkEditOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12.5px] font-medium hover:bg-white/15 cursor-pointer"
+            >
+              <Layers className="w-3.5 h-3.5 text-[#C2E7FF]" />
+              Editar
+            </button>
+            <button
               onClick={() => runBulk('backup')}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12.5px] font-medium hover:bg-white/15 cursor-pointer"
             >
@@ -924,6 +1044,18 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
           </div>
         </div>
       )}
+      <BulkEditModal
+        dark={dark}
+        open={bulkEditOpen}
+        count={selectedIds.size}
+        projects={projects}
+        proxies={proxies}
+        onClose={() => setBulkEditOpen(false)}
+        onApply={async (patch) => {
+          await onBulkEdit(Array.from(selectedIds), patch);
+          setSelectedIds(new Set());
+        }}
+      />
     </div>
   );
 };

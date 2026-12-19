@@ -63,6 +63,13 @@ export interface ProfileFingerprint {
   doNotTrack: 'unset' | '1' | '0';
 }
 
+export type ProfileAccountStatus =
+  | 'active'
+  | 'warming'
+  | 'verification'
+  | 'pending_payment'
+  | 'banned';
+
 export interface BrowserProfile {
   id: string;
   projectId: string;
@@ -71,6 +78,9 @@ export interface BrowserProfile {
   avatarDataUrl?: string;
   color: string;
   tags: string[];
+  accountStatus?: ProfileAccountStatus;
+  pinned?: boolean;
+  autoGeoFromProxy?: boolean;
   notes: string;
   startupUrls: string[];
   proxyMode: 'none' | 'saved' | 'custom';
@@ -308,7 +318,7 @@ export interface OrbitAPI {
   clearProfileCache: (id: string) => Promise<{ ok: boolean; freedBytes: number; error?: string }>;
 
   // Browser runtime
-  launchProfile: (id: string) => Promise<{ ok: boolean; pid?: number; error?: string }>;
+  launchProfile: (id: string, extraUrls?: string[]) => Promise<{ ok: boolean; pid?: number; error?: string }>;
   stopProfile: (id: string) => Promise<{ ok: boolean; error?: string }>;
   onRunningChanged: (callback: (running: RunningProfileInfo[]) => void) => () => void;
 

@@ -14,9 +14,11 @@ import {
   Shuffle,
   AlertTriangle,
   Chrome,
+  Star,
 } from 'lucide-react';
 import {
   BrowserProfile,
+  ProfileAccountStatus,
   ProfileCredential,
   ProfileFingerprint,
   Project,
@@ -25,6 +27,7 @@ import {
   ProxyType,
   SavedProxy,
 } from '../types/orbit';
+import { ACCOUNT_STATUSES } from '../lib/status';
 import {
   GOOGLE_COLORS,
   LANGUAGE_OPTIONS,
@@ -74,6 +77,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const [accountEmail, setAccountEmail] = useState('');
   const [color, setColor] = useState('#1A73E8');
   const [tagsText, setTagsText] = useState('');
+  const [accountStatus, setAccountStatus] = useState<ProfileAccountStatus>('active');
+  const [pinned, setPinned] = useState(false);
+  const [autoGeoFromProxy, setAutoGeoFromProxy] = useState(true);
   const [notes, setNotes] = useState('');
   const [startupUrlsText, setStartupUrlsText] = useState('');
 
@@ -118,6 +124,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       setAccountEmail(editing.accountEmail || '');
       setColor(editing.color || '#1A73E8');
       setTagsText((editing.tags || []).join(', '));
+      setAccountStatus(editing.accountStatus || 'active');
+      setPinned(Boolean(editing.pinned));
+      setAutoGeoFromProxy(editing.autoGeoFromProxy !== false);
       setNotes(editing.notes || '');
       setStartupUrlsText((editing.startupUrls || []).join('\n'));
       setProxyMode(editing.proxyMode || 'none');
@@ -143,6 +152,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       setAccountEmail('');
       setColor('#1A73E8');
       setTagsText('');
+      setAccountStatus('active');
+      setPinned(false);
+      setAutoGeoFromProxy(true);
       setNotes('');
       setStartupUrlsText('https://mail.google.com');
       setProxyMode('none');
@@ -251,6 +263,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           accountEmail: accountEmail.trim(),
           color,
           tags,
+          accountStatus,
+          pinned,
+          autoGeoFromProxy,
           notes: notes.trim(),
           startupUrls,
           proxyMode,
@@ -420,6 +435,46 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+                <div>
+                  <label className="block text-[12.5px] font-medium mb-1.5 opacity-80">
+                    Status da Conta
+                  </label>
+                  <select
+                    value={accountStatus}
+                    onChange={(e) => setAccountStatus(e.target.value as ProfileAccountStatus)}
+                    className={inputClass}
+                  >
+                    {ACCOUNT_STATUSES.map((s) => (
+                      <option key={s.value} value={s.value}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <label
+                  className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border cursor-pointer text-[13px] font-medium select-none ${
+                    pinned
+                      ? dark
+                        ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                        : 'bg-amber-50 border-amber-300 text-amber-800'
+                      : dark
+                        ? 'bg-[#282A2C] border-[#3C4043] text-[#C4C7C5]'
+                        : 'bg-[#F8FAFD] border-[#D2D6DC] text-[#444746]'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={pinned}
+                    onChange={(e) => setPinned(e.target.checked)}
+                    className="w-4 h-4 accent-amber-500"
+                  />
+                  <Star className={`w-4 h-4 ${pinned ? 'fill-amber-400 text-amber-500' : 'opacity-60'}`} />
+                  <span>Fixar nos Favoritos</span>
+                </label>
+              </div>
+
               <div>
                 <label className="block text-[12.5px] font-medium mb-2 opacity-80">
                   Cor do Avatar
@@ -516,10 +571,23 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       {proxies.map((p) => (
                         <option key={p.id} value={p.id}>
                           {p.name} — {p.type.toUpperCase()}://{p.host}:{p.port}
+                          {p.country ? ` (${p.country})` : ''}
                         </option>
                       ))}
                     </select>
                   )}
+
+                  <label className="mt-3 flex items-center gap-2.5 text-[12.5px] cursor-pointer select-none opacity-85">
+                    <input
+                      type="checkbox"
+                      checked={autoGeoFromProxy}
+                      onChange={(e) => setAutoGeoFromProxy(e.target.checked)}
+                      className="w-4 h-4 accent-[#0B57D0]"
+                    />
+                    <span>
+                      Ajustar fuso horário e idioma automaticamente pelo país do proxy ao abrir
+                    </span>
+                  </label>
                 </div>
               )}
 

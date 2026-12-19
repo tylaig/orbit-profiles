@@ -198,7 +198,7 @@ function registerIpcHandlers(): void {
   );
 
   // Browser runtime
-  ipcMain.handle('orbit:launch-profile', async (_e, id: string) => {
+  ipcMain.handle('orbit:launch-profile', async (_e, id: string, extraUrls?: string[]) => {
     if (supabaseService.isAuthenticated()) {
       const lock = await supabaseService.acquireProfileLock(id);
       if (!lock.ok && lock.warning) {
@@ -215,7 +215,7 @@ function registerIpcHandlers(): void {
         }
       }
     }
-    return browserManager.launchProfile(id);
+    return browserManager.launchProfile(id, extraUrls);
   });
   ipcMain.handle('orbit:stop-profile', async (_e, id: string) => {
     const res = browserManager.stopProfile(id);

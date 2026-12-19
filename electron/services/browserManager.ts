@@ -313,7 +313,10 @@ chrome.webRequest.onAuthRequired.addListener(
     }
   }
 
-  public launchProfile(profileId: string): { ok: boolean; pid?: number; error?: string } {
+  public launchProfile(
+    profileId: string,
+    extraUrls?: string[]
+  ): { ok: boolean; pid?: number; error?: string } {
     if (this.running.has(profileId)) {
       return { ok: true, pid: this.running.get(profileId)!.child.pid };
     }
@@ -338,13 +341,43 @@ chrome.webRequest.onAuthRequired.addListener(
     fs.mkdirSync(profileDir, { recursive: true });
     this.sanitizeLocalState(profileDir, profile.name, profile.accountEmail);
 
+    // Resolve saved proxy geo info for optional automatic TZ / language matching
+    const savedProxy =
+      profile.proxyMode === 'saved' && profile.savedProxyId
+        ? this.db.getProxyById(profile.savedProxyId)
+        : undefined;
+    const useAutoGeo = Boolean(profile.autoGeoFromProxy && savedProxy);
+    const effectiveTimezone =
+      (useAutoGeo && savedProxy?.timezone) || profile.timezone || settings.defaultTimezone || '';
+    const langFromCountry = (country?: string): string | null => {
+      if (!country) return null;
+      const c = country.toLowerCase();
+      if (c.includes('brazil') || c.includes('brasil')) return 'pt-BR';
+      if (c.includes('portugal')) return 'pt-PT';
+      if (c.includes('united states') || c === 'us') return 'en-US';
+      if (c.includes('united kingdom') || c === 'gb' || c === 'uk') return 'en-GB';
+      if (c.includes('canada')) return 'en-CA';
+      if (c.includes('spain') || c.includes('españa')) return 'es-ES';
+      if (c.includes('mexico') || c.includes('argentina') || c.includes('colombia')) return 'es-419';
+      if (c.includes('france')) return 'fr-FR';
+      if (c.includes('germany')) return 'de-DE';
+      if (c.includes('italy')) return 'it-IT';
+      if (c.includes('netherlands')) return 'nl-NL';
+      return null;
+    };
+    const effectiveLang =
+      (useAutoGeo && langFromCountry(savedProxy?.country)) ||
+      profile.language ||
+      settings.defaultLanguage ||
+      'pt-BR';
+
     const args: string[] = [
       `--user-data-dir=${profileDir}`,
       '--profile-directory=Default',
       '--no-first-run',
       '--no-default-browser-check',
       '--disable-background-mode',
-      `--lang=${profile.language || settings.defaultLanguage || 'pt-BR'}`,
+      `--lang=${effectiveLang}`,
     ];
 
     if (profile.webrtcProtection) {
@@ -387,7 +420,13 @@ chrome.webRequest.onAuthRequired.addListener(
       args.push(`--load-extension=${extensionDirs.join(',')}`);
     }
 
-    const urls = (profile.startupUrls || []).map((u) => u.trim()).filter(Boolean);
+    const cleanExtraUrls = Array.isArray(extraUrls)
+      ? extraUrls.map((u) => u.trim()).filter(Boolean)
+      : [];
+    const urls =
+      cleanExtraUrls.length > 0
+        ? cleanExtraUrls
+        : (profile.startupUrls || []).map((u) => u.trim()).filter(Boolean);
     if (urls.length > 0) {
       args.push(...urls);
     } else {
@@ -395,8 +434,8 @@ chrome.webRequest.onAuthRequired.addListener(
     }
 
     const env: NodeJS.ProcessEnv = { ...process.env };
-    if (profile.timezone && profile.timezone.trim()) {
-      env.TZ = profile.timezone.trim();
+    if (effectiveTimezone.trim()) {
+      env.TZ = effectiveTimezone.trim();
     }
 
     try {

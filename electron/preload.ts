@@ -32,7 +32,8 @@ const api: OrbitAPI = {
   clearProfileCache: (id: string) => ipcRenderer.invoke('orbit:clear-profile-cache', id),
 
   // Browser runtime
-  launchProfile: (id: string) => ipcRenderer.invoke('orbit:launch-profile', id),
+  launchProfile: (id: string, extraUrls?: string[]) =>
+    ipcRenderer.invoke('orbit:launch-profile', id, extraUrls),
   stopProfile: (id: string) => ipcRenderer.invoke('orbit:stop-profile', id),
   onRunningChanged: (callback: (running: RunningProfileInfo[]) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, data: RunningProfileInfo[]) => {
