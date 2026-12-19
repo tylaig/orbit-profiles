@@ -17,6 +17,8 @@ import {
   Workflow,
   Send,
   Sparkles,
+  Download,
+  Upload,
 } from 'lucide-react';
 import { AppSettings, BrowserProfile, RpaStep, RpaStepType, SyncSessionStatus } from '../types/orbit';
 import { getOrbitAPI } from '../lib/api';
@@ -748,19 +750,68 @@ curl -X POST -H "X-Orbit-Token: ${apiStatus.token}" \\
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() =>
-                setRpaSteps((prev) => [
-                  ...prev,
-                  { id: 'step_' + Math.random().toString(36).slice(2, 7), type: 'wait', value: '3' },
-                ])
-              }
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-semibold bg-[#E8F0FE] text-[#0B57D0] hover:bg-[#D3E3FD] cursor-pointer shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Passo
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                title="Exportar fluxo RPA (.orbit-rpa.json)"
+                onClick={() => {
+                  const blob = new Blob(
+                    [JSON.stringify({ format: 'orbit-rpa-flow', version: 1, steps: rpaSteps }, null, 2)],
+                    { type: 'application/json' }
+                  );
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = 'fluxo-orbit.orbit-rpa.json';
+                  a.click();
+                  URL.revokeObjectURL(url);
+                  onToast('success', 'Template RPA exportado (.orbit-rpa.json).');
+                }}
+                className="p-1.5 rounded-full hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+              >
+                <Download className="w-4 h-4 opacity-70" />
+              </button>
+              <label
+                title="Importar fluxo RPA (.orbit-rpa.json)"
+                className="p-1.5 rounded-full hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+              >
+                <Upload className="w-4 h-4 opacity-70" />
+                <input
+                  type="file"
+                  accept=".json"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    try {
+                      const parsed = JSON.parse(await file.text()) as { steps?: RpaStep[] };
+                      if (Array.isArray(parsed.steps) && parsed.steps.length > 0) {
+                        setRpaSteps(parsed.steps);
+                        onToast('success', `${parsed.steps.length} passo(s) RPA importados!`);
+                      } else {
+                        onToast('error', 'Arquivo de template RPA inválido.');
+                      }
+                    } catch {
+                      onToast('error', 'Erro ao ler JSON do template.');
+                    }
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() =>
+                  setRpaSteps((prev) => [
+                    ...prev,
+                    { id: 'step_' + Math.random().toString(36).slice(2, 7), type: 'wait', value: '2-5' },
+                  ])
+                }
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-semibold bg-[#E8F0FE] text-[#0B57D0] hover:bg-[#D3E3FD] cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Passo
+              </button>
+            </div>
           </div>
 
           {/* AI Prompt -> RPA Steps Bar */}
@@ -846,7 +897,7 @@ curl -X POST -H "X-Orbit-Token: ${apiStatus.token}" \\
                       step.type === 'goto'
                         ? 'https://...'
                         : step.type === 'wait'
-                          ? 'Segundos'
+                          ? 'Seg. (ex: 3 ou 2-5)'
                           : step.type === 'scroll'
                             ? 'Pixels (ex: 500)'
                             : 'Texto a digitar'

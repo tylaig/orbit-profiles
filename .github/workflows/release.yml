@@ -1,4 +1,4 @@
-name: Release Orbit Profiles (Linux & Windows)
+name: Build & Release
 
 on:
   push:
@@ -6,13 +6,15 @@ on:
       - 'v*'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-
     runs-on: ${{ matrix.os }}
 
     steps:
@@ -26,21 +28,24 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
-      - name: Build Windows (.exe installer & portable)
-        if: matrix.os == 'windows-latest'
-        run: npm run package:win
+      - name: Typecheck & build web/electron
+        run: npx tsc --noEmit && npm run build
 
-      - name: Build Linux (AppImage & .deb)
-        if: matrix.os == 'ubuntu-latest'
-        run: npm run build && npx electron-builder --linux AppImage deb
+      - name: Package Linux AppImage
+        if: runner.os == 'Linux'
+        run: npx electron-builder --linux AppImage --publish never
+
+      - name: Package Windows NSIS & Portable
+        if: runner.os == 'Windows'
+        run: npx electron-builder --win nsis portable --publish never
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: orbit-profiles-${{ matrix.os }}
+          name: orbit-profiles-${{ runner.os }}
           path: |
-            release/*.exe
             release/*.AppImage
-            release/*.deb
+            release/*.exe
+            release/*.blockmap

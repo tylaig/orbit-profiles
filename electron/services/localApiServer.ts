@@ -102,7 +102,7 @@ export class LocalApiServer {
           this.sendJson(res, 200, {
             ok: true,
             service: 'orbit-profiles-local-api',
-            version: '1.9.0',
+            version: '1.9.1',
             runningProfiles: this.browserManager.getRunningList().length,
           });
           return;

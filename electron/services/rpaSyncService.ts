@@ -341,8 +341,15 @@ export class RpaSyncService {
           }
           await new Promise((r) => setTimeout(r, 1500));
         } else if (step.type === 'wait') {
-          const secs = Math.max(1, Math.min(60, Number(step.value) || 2));
-          await new Promise((r) => setTimeout(r, secs * 1000));
+          const rangeMatch = String(step.value || '').match(/^\s*(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*$/);
+          let secs = Number(step.value) || 2;
+          if (rangeMatch) {
+            const min = Math.max(0.5, Number(rangeMatch[1]));
+            const max = Math.max(min, Number(rangeMatch[2]));
+            secs = min + Math.random() * (max - min);
+          }
+          secs = Math.max(0.5, Math.min(60, secs));
+          await new Promise((r) => setTimeout(r, Math.round(secs * 1000)));
         } else if (step.type === 'click' && step.selector) {
           await this.evalOnPort(
             port,
