@@ -102,7 +102,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 }
                 className={`inline-flex items-center gap-1.5 text-[11.5px] font-medium px-3 py-1 rounded-full border ${
                   chromeInfo.hasUpdate
-                    ? 'bg-amber-500/15 border-amber-500/30 text-amber-700 dark:text-amber-300'
+                    ? dark
+                      ? 'bg-[#F29900]/18 border-[#F29900]/40 text-[#FDD663]'
+                      : 'bg-[#FEF7E0] border-[#F9AB00]/50 text-[#9A5B00]'
                     : dark
                       ? 'bg-[#282A2C] border-[#3C4043] text-[#C4C7C5]'
                       : 'bg-white border-[#D2D6DC] text-[#444746]'
