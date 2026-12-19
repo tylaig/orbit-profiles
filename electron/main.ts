@@ -274,15 +274,10 @@ function registerIpcHandlers(): void {
         if (!lock.ok && lock.warning) {
           return { ok: false, error: lock.warning };
         }
-        // Auto-pull latest cloud session if local dir is empty and cloud backup exists
+        // Auto-pull latest cloud session if local dir is missing or older than cloud backup
         const state = dbService.getState();
-        const prof = dbService.getProfile(id);
-        if (state.settings.supabase?.autoSyncOnLaunch && prof?.latestCloudBackupPath) {
-          const localDir = dbService.getProfileDataDir(id);
-          const hasLocalDefault = fs.existsSync(path.join(localDir, 'Default'));
-          if (!hasLocalDefault) {
-            await supabaseService.pullProfileSessionFromSupabase(id, true).catch(() => {});
-          }
+        if (state.settings.supabase?.autoSyncOnLaunch) {
+          await supabaseService.pullIfCloudNewer(id).catch(() => {});
         }
       }
       return browserManager.launchProfile(id, extraUrls, opts);

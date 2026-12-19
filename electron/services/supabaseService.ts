@@ -680,20 +680,132 @@ export class SupabaseService {
       uploaded_by: supa.userId,
     });
 
+    const uploadedAt = new Date().toISOString();
     if (rec.kind === 'profile') {
       await client
         .from('orbit_profiles')
         .update({
           latest_backup_path: storagePath,
           latest_backup_encrypted: Boolean(rec.encrypted),
-          latest_backup_at: new Date().toISOString(),
+          latest_backup_at: uploadedAt,
         })
         .eq('id', rec.targetId);
+      this.writeSyncMarker(rec.targetId, uploadedAt);
+      this.db.updateProfile(rec.targetId, {
+        latestCloudBackupPath: storagePath,
+        lastBackupAt: uploadedAt,
+      });
     }
 
     this.db.updateBackupRecord(backupId, { cloudStatus: 'synced', cloudKey: storagePath });
     this.db.logActivity('cloud_upload', rec.targetName, `Supabase Storage (${rec.fileName})`);
     return { ok: true, message: 'Backup enviado para o Supabase Storage!' };
+  }
+
+  private getSyncMarkerPath(profileId: string): string {
+    return path.join(this.db.getProfileDataDir(profileId), '.orbit-last-sync.json');
+  }
+
+  private readSyncMarkerMs(profileId: string): number {
+    try {
+      const markerPath = this.getSyncMarkerPath(profileId);
+      if (!fs.existsSync(markerPath)) return 0;
+      const raw = JSON.parse(fs.readFileSync(markerPath, 'utf-8')) as { syncedAt?: string };
+      const ms = raw?.syncedAt ? Date.parse(raw.syncedAt) : 0;
+      return Number.isFinite(ms) ? ms : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  private writeSyncMarker(profileId: string, isoTimestamp: string): void {
+    try {
+      const dir = this.db.getProfileDataDir(profileId);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        this.getSyncMarkerPath(profileId),
+        JSON.stringify({ syncedAt: isoTimestamp }),
+        'utf-8'
+      );
+    } catch {
+      // ignore marker write errors
+    }
+  }
+
+  public async pullIfCloudNewer(
+    profileId: string
+  ): Promise<{ pulled: boolean; message?: string }> {
+    const client = this.getClient();
+    const supa = this.db.getState().settings.supabase;
+    if (!client || !supa?.workspaceId) return { pulled: false };
+
+    try {
+      const { data: remoteProf } = await client
+        .from('orbit_profiles')
+        .select('latest_backup_path, latest_backup_at, name')
+        .eq('id', profileId)
+        .single();
+
+      if (!remoteProf?.latest_backup_path) return { pulled: false };
+
+      const localDir = this.db.getProfileDataDir(profileId);
+      const defaultDir = path.join(localDir, 'Default');
+      const hasLocalDefault = fs.existsSync(defaultDir);
+
+      if (!hasLocalDefault) {
+        const res = await this.pullProfileSessionFromSupabase(profileId, true);
+        if (res.ok) {
+          this.db.logActivity(
+            'cloud_download',
+            remoteProf.name || profileId,
+            'Sessão baixada automaticamente do Orbit Cloud ao abrir.'
+          );
+        }
+        return { pulled: res.ok, message: res.message };
+      }
+
+      if (!remoteProf.latest_backup_at) return { pulled: false };
+      const remoteMs = Date.parse(remoteProf.latest_backup_at);
+      if (!Number.isFinite(remoteMs)) return { pulled: false };
+
+      const markerMs = this.readSyncMarkerMs(profileId);
+      const localProf = this.db.getProfile(profileId);
+      const profBackupMs = localProf?.lastBackupAt ? Date.parse(localProf.lastBackupAt) : 0;
+
+      let localMs: number;
+      if (markerMs > 0) {
+        localMs = Math.max(markerMs, Number.isFinite(profBackupMs) ? profBackupMs : 0);
+      } else {
+        const profLaunchMs = localProf?.lastLaunchedAt ? Date.parse(localProf.lastLaunchedAt) : 0;
+        let defaultMtimeMs = 0;
+        try {
+          defaultMtimeMs = fs.statSync(defaultDir).mtimeMs;
+        } catch {
+          defaultMtimeMs = 0;
+        }
+        localMs = Math.max(
+          Number.isFinite(profBackupMs) ? profBackupMs : 0,
+          Number.isFinite(profLaunchMs) ? profLaunchMs : 0,
+          defaultMtimeMs
+        );
+      }
+
+      if (remoteMs > localMs + 5000) {
+        const res = await this.pullProfileSessionFromSupabase(profileId, true);
+        if (res.ok) {
+          this.db.logActivity(
+            'cloud_download',
+            remoteProf.name || profileId,
+            'Sessão mais recente sincronizada automaticamente do Orbit Cloud ao abrir.'
+          );
+        }
+        return { pulled: res.ok, message: res.message };
+      }
+
+      return { pulled: false };
+    } catch {
+      return { pulled: false };
+    }
   }
 
   public async pullProfileSessionFromSupabase(
@@ -708,7 +820,7 @@ export class SupabaseService {
 
     const { data: remoteProf } = await client
       .from('orbit_profiles')
-      .select('latest_backup_path, project_id, name')
+      .select('latest_backup_path, latest_backup_at, project_id, name')
       .eq('id', profileId)
       .single();
 
@@ -733,8 +845,13 @@ export class SupabaseService {
       const destDir = this.db.getProfileDataDir(profileId);
       const ok = this.backupManager.unpackBackupIntoDirectory(localFile, destDir);
       if (!ok.ok) return { ok: false, message: ok.error || 'Falha ao extrair sessão.' };
-      this.db.updateProfile(profileId, { latestCloudBackupPath: remoteProf.latest_backup_path });
-      return { ok: true, message: `Sessão atualizada do Supabase para "${remoteProf.name}"!` };
+      const syncedAt = remoteProf.latest_backup_at || new Date().toISOString();
+      this.writeSyncMarker(profileId, syncedAt);
+      this.db.updateProfile(profileId, {
+        latestCloudBackupPath: remoteProf.latest_backup_path,
+        lastBackupAt: syncedAt,
+      });
+      return { ok: true, message: `Sessão atualizada do Orbit Cloud para "${remoteProf.name}"!` };
     }
 
     const res = this.backupManager.importProfileFromZip(localFile, remoteProf.project_id);
